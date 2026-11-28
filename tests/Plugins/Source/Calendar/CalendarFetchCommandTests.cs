@@ -28,6 +28,11 @@ public sealed class CalendarFetchCommandTests
     [DataRow("/outside.ics")]
     [DataRow("C:\\outside.ics")]
     [DataRow("bookings.ics:stream")]
+    [DataRow("bookings.json")]
+    [DataRow("_static/bookings.ics")]
+    [DataRow("_images/bookings.ics")]
+    [DataRow(".revela/bookings.ics")]
+    [DataRow(".hidden/bookings.ics")]
     [DataRow(".")]
     [DataRow("")]
     public async Task ExecuteAsync_UnsafeOutput_PerformsNoRequests(string destination)
@@ -138,6 +143,28 @@ public sealed class CalendarFetchCommandTests
         {
             DirectoryLinkTestHelper.Delete(link);
         }
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_AuthoredPageTree_PerformsNoRequests()
+    {
+        using var project = TestProject.CreateMinimal();
+        var pageDirectory = Path.Combine(project.SourcePath, "availability");
+        Directory.CreateDirectory(pageDirectory);
+        await File.WriteAllTextAsync(Path.Combine(pageDirectory, "_index.revela"), "---\n---");
+        using var handler = new FeedHandler();
+        var settings = new SourceCalendarConfig();
+        settings.Feeds.Add("page", new FeedConfig
+        {
+            Url = "https://example.com/good",
+            Output = "availability/bookings.ics"
+        });
+
+        var (exitCode, _) = await InvokeAsync(project, settings, handler);
+
+        Assert.AreEqual(1, exitCode);
+        Assert.AreEqual(0, handler.RequestCount);
+        Assert.IsFalse(File.Exists(Path.Combine(pageDirectory, "bookings.ics")));
     }
 
     [TestMethod]

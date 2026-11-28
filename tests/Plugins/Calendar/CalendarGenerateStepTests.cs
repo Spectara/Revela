@@ -291,6 +291,22 @@ public sealed class CalendarGenerateStepTests
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_CurrentMonitorLanguage_UsesLiveSiteValue()
+    {
+        using var project = TestProject.Create();
+        var monitor = Substitute.For<IOptionsMonitor<SiteCoreConfig>>();
+        monitor.CurrentValue.Returns(new SiteCoreConfig { Language = "fr-FR" });
+        var step = CreateStep(project, EmptyCalendar, locale: null, siteCoreConfig: monitor);
+
+        var result = await ((IPipelineStep)step).ExecuteAsync();
+
+        Assert.IsTrue(result.Success, result.ErrorMessage);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(GetCalendarJsonPath(project)));
+        var dayNames = document.RootElement.GetProperty("day_names");
+        Assert.AreEqual(CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.GetAbbreviatedDayName(DayOfWeek.Monday), dayNames[0].GetString());
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ExecuteAsync_CustomDataFileName_WritesFrontMatterFileName(bool useCli)
@@ -332,13 +348,15 @@ public sealed class CalendarGenerateStepTests
         bool scanned = true,
         string source = SourceFileName,
         string dataFileName = "calendar.json",
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IOptionsMonitor<SiteCoreConfig>? siteCoreConfig = null,
+        string? locale = "de-DE")
     {
         var pageDirectory = Path.Combine(project.SourcePath, PagePath);
         Directory.CreateDirectory(pageDirectory);
+        var localeLine = locale is null ? string.Empty : $"calendar.locale = \"{locale}\"\n";
         File.WriteAllText(Path.Combine(pageDirectory, "_index.revela"),
-            $"+++\ncalendar.source = \"{source}\"\ncalendar.months = 2\n" +
-            "calendar.locale = \"de-DE\"\ncalendar.labels.free = \"Available\"\n+++\n");
+            $"+++\ncalendar.source = \"{source}\"\ncalendar.months = 2\n{localeLine}calendar.labels.free = \"Available\"\n+++\n");
         if (content is not null)
         {
             File.WriteAllText(Path.Combine(pageDirectory, SourceFileName), content);
@@ -375,11 +393,13 @@ public sealed class CalendarGenerateStepTests
         }
 
         var projectEnvironment = Options.Create(new ProjectEnvironment { Path = project.RootPath });
+        var siteOptions = siteCoreConfig ?? Substitute.For<IOptionsMonitor<SiteCoreConfig>>();
+        siteOptions.CurrentValue.Returns(siteCoreConfig is null ? new SiteCoreConfig { Language = "en" } : siteCoreConfig.CurrentValue);
         return new CalendarGenerateStep(
             NullLogger<CalendarGenerateStep>.Instance,
             manifestReader,
             projectEnvironment,
-            Options.Create(new SiteCoreConfig { Language = "en" }),
+            siteOptions,
             pathResolver,
             artifactLifecycle,
             new CalendarDataInvalidator(projectEnvironment),

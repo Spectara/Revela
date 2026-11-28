@@ -45,6 +45,7 @@ internal static class CalendarInputPaths
     /// <param name="fileName">The front-matter value.</param>
     public static bool IsDataFileName(string? fileName) =>
         !string.IsNullOrWhiteSpace(fileName)
+        && fileName[0] != '.'
         && string.Equals(fileName, fileName.Trim(), StringComparison.Ordinal)
         && fileName.Length > DataFileExtension.Length
         && fileName.EndsWith(DataFileExtension, StringComparison.Ordinal)

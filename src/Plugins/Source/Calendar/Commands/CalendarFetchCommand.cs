@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.CommandLine;
 using System.Globalization;
 
@@ -22,13 +23,27 @@ internal sealed partial class CalendarFetchCommand(
     IOptionsMonitor<SourceCalendarConfig> config,
     IPathResolver pathResolver)
 {
-    /// <summary>
-    /// Creates the CLI command.
-    /// </summary>
+    private static readonly FrozenSet<string> ReservedOutputSegments = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".revela",
+        ProjectPaths.Static,
+        ProjectPaths.SharedImages,
+        ProjectPaths.Themes,
+        ProjectPaths.Plugins,
+        "_index.revela",
+        ".git",
+        ".svn",
+        ".hg",
+        ".idea",
+        ".vscode",
+        "bin",
+        "obj",
+        "node_modules",
+    }.ToFrozenSet();
+
     public Command Create()
     {
         var command = new Command("fetch", "Fetch iCal feeds and save to source directory");
-
         var nameOption = new Option<string?>("--name", "-n")
         {
             Description = "Fetch only the named feed (default: fetch all)"
@@ -68,7 +83,6 @@ internal sealed partial class CalendarFetchCommand(
             return 1;
         }
 
-        // Filter to single feed if --name specified
         var feedsToFetch = feeds.AsEnumerable();
         if (feedName is not null)
         {
@@ -87,8 +101,11 @@ internal sealed partial class CalendarFetchCommand(
         var fetchedCount = 0;
         var totalBytes = 0L;
         var selectedFeeds = feedsToFetch.ToList();
-        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var uniqueDestinations = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var pathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        var uniqueDestinations = new HashSet<string>(
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
         foreach (var (name, feedConfig) in selectedFeeds)
         {
@@ -101,13 +118,12 @@ internal sealed partial class CalendarFetchCommand(
 
                 var destination = ResolveOutputPath(sourcePath, feedConfig.Output);
                 if (uniqueDestinations.Any(existing =>
-                    destination.StartsWith(existing + Path.DirectorySeparatorChar, pathComparison) ||
-                    existing.StartsWith(destination + Path.DirectorySeparatorChar, pathComparison)) ||
+                        destination.StartsWith(existing + Path.DirectorySeparatorChar, pathComparison) ||
+                        existing.StartsWith(destination + Path.DirectorySeparatorChar, pathComparison)) ||
                     !uniqueDestinations.Add(destination))
                 {
                     throw new ArgumentException("Selected output files must be distinct and cannot be parents of one another.");
                 }
-
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
@@ -152,46 +168,114 @@ internal sealed partial class CalendarFetchCommand(
 
     private static string ResolveOutputPath(string sourcePath, string output)
     {
-        if (string.IsNullOrWhiteSpace(output) || output.Contains(':', StringComparison.Ordinal) || output.EndsWith('/', StringComparison.Ordinal) || output.EndsWith('\\', StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(output))
         {
             throw new ArgumentException("Invalid feed output file.", nameof(output));
         }
 
         var normalized = output.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(normalized)
+            || normalized.Contains(':', StringComparison.Ordinal)
+            || normalized.EndsWith('/', StringComparison.Ordinal)
+            || normalized.EndsWith('\\', StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Feed output must be a relative .ics file below the source directory.", nameof(output));
+        }
+
         var root = Path.GetFullPath(sourcePath);
         var destination = Path.GetFullPath(normalized, root);
         var relative = Path.GetRelativePath(root, destination);
-        if (Path.IsPathRooted(normalized) || Path.IsPathRooted(relative) || relative == "." || relative == ".." ||
-            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+
+        if (relative == "."
+            || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
         {
             throw new ArgumentException("Feed output must be below the source directory.", nameof(output));
         }
 
-        var current = root;
-        foreach (var part in relative.Split(Path.DirectorySeparatorChar))
+        if (!destination.EndsWith(".ics", StringComparison.OrdinalIgnoreCase))
         {
-            current = Path.Combine(current, part);
-            try
+            throw new ArgumentException("Feed output must use the .ics extension.", nameof(output));
+        }
+
+        ValidateOutputTree(root, relative, destination);
+        return destination;
+    }
+
+    private static void ValidateOutputTree(string root, string relativePath, string destination)
+    {
+        var current = root;
+        var segments = relativePath.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var segment in segments)
+        {
+            if (segment is "." or ".." || string.IsNullOrEmpty(segment))
             {
-                var attributes = File.GetAttributes(current);
-                var isDirectory = (attributes & FileAttributes.Directory) != 0;
-                var isDestination = string.Equals(current, destination, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-                if ((attributes & FileAttributes.ReparsePoint) != 0 || isDirectory == isDestination)
+                throw new ArgumentException("Feed output contains an invalid path segment.", nameof(destination));
+            }
+
+            if (segment.StartsWith('.', StringComparison.Ordinal) || ReservedOutputSegments.Contains(segment))
+            {
+                throw new ArgumentException("Feed output path is in a reserved or authored source tree.", nameof(destination));
+            }
+
+            current = Path.Combine(current, segment);
+            var attributes = GetPathAttributes(current);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new ArgumentException("Feed output path cannot pass through a link or reparse point.", nameof(destination));
+            }
+
+            if (File.Exists(current) && !string.Equals(
+                    current,
+                    destination,
+                    OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal))
+            {
+                throw new ArgumentException("Feed output path cannot traverse an existing file.", nameof(destination));
+            }
+
+            if (Directory.Exists(current))
+            {
+                var authoredIndex = Path.Combine(current, "_index.revela");
+                if (File.Exists(authoredIndex))
                 {
-                    throw new ArgumentException("Feed output must have directory parents, a file destination, and no links.", nameof(output));
+                    throw new ArgumentException("Feed output path cannot be placed in an authored page tree.", nameof(destination));
                 }
-            }
-            catch (FileNotFoundException)
-            {
-                break;
-            }
-            catch (DirectoryNotFoundException)
-            {
-                break;
             }
         }
 
-        return destination;
+        var destinationAttributes = GetPathAttributes(destination);
+        if ((destinationAttributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new ArgumentException("Feed output destination cannot be a link or reparse point.", nameof(destination));
+        }
+
+        if (Directory.Exists(destination))
+        {
+            throw new ArgumentException("Feed output must be a file, not a directory.", nameof(destination));
+        }
+
+        var destinationDirectory = Path.GetDirectoryName(destination) ?? root;
+        var directoryAttributes = GetPathAttributes(destinationDirectory);
+        if ((directoryAttributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new ArgumentException("Feed output directory cannot be a link or reparse point.", nameof(destination));
+        }
+    }
+
+    private static FileAttributes GetPathAttributes(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return 0;
+        }
     }
 
     private static string FormatBytes(long bytes) => bytes switch
