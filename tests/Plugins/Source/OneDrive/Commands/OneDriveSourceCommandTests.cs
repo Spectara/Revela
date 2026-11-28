@@ -13,6 +13,7 @@ using Spectara.Revela.Sdk.Services;
 using Spectara.Revela.Tests.Shared.Fixtures;
 using Spectara.Revela.Tests.Shared.Http;
 using Spectre.Console;
+using Spectre.Console.Rendering;
 using static Spectara.Revela.Tests.Plugins.Source.OneDrive.Providers.SharedLinkProviderTests;
 
 namespace Spectara.Revela.Tests.Plugins.Source.OneDrive.Commands;
@@ -416,6 +417,41 @@ public sealed class OneDriveSourceCommandTests : IDisposable
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_InteractiveCleanDefault_IsNo()
+    {
+        using var project = TestProject.CreateMinimal();
+        var localFile = Path.Combine(project.SourcePath, "orphan.jpg");
+        await File.WriteAllTextAsync(localFile, "local bytes");
+        SetupEmptyRemoteFolder();
+        var command = CreateCommand(project.SourcePath, isInteractive: true).Create();
+        var previousConsole = AnsiConsole.Console;
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
+            Ansi = AnsiSupport.No,
+            ColorSystem = ColorSystemSupport.NoColors,
+            Interactive = InteractionSupport.Yes,
+            Out = new AnsiConsoleOutput(writer)
+        });
+        console.Profile.Width = 240;
+        AnsiConsole.Console = new ScriptedConsole(console, [new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)]);
+
+        try
+        {
+            var exitCode = await command.Parse(["--share-url", "https://1drv.ms/f/s!example", "--clean"]).InvokeAsync();
+
+            Assert.AreEqual(0, exitCode);
+            Assert.AreEqual("local bytes", await File.ReadAllTextAsync(localFile));
+            Assert.Contains("Skipping cleanup", writer.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            AnsiConsole.Console = previousConsole;
+        }
+    }
+
+    [TestMethod]
     [DataRow("--clean")]
     [DataRow("--clean-all")]
     public async Task ExecuteAsync_CleanOnNonInteractiveConsoleWithoutYes_FailsBeforeAnyChange(string cleanOption)
@@ -447,6 +483,27 @@ public sealed class OneDriveSourceCommandTests : IDisposable
 
         Assert.AreEqual(0, exitCode, output);
         Assert.IsFalse(File.Exists(localFile));
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_UsesResolvedSourceAndOutputPathsInGuidance()
+    {
+        using var project = TestProject.CreateMinimal();
+        var sourcePath = Path.Combine(project.RootPath, "resolved-src");
+        var outputPath = Path.Combine(project.RootPath, "resolved-out");
+        var pathResolver = Substitute.For<IPathResolver>();
+        pathResolver.SourcePath.Returns(sourcePath);
+        pathResolver.OutputPath.Returns(outputPath);
+        SetupRemoteFolderWithPhoto("https://contoso.sharepoint.com/download/photo.jpg");
+        var command = CreateCommand(sourcePath, pathResolver: pathResolver).Create();
+
+        var (exitCode, output) = await InvokeAsync(command, ["--share-url", "https://1drv.ms/f/s!example"]);
+
+        Assert.AreEqual(0, exitCode, output);
+        Assert.Contains(sourcePath, output, StringComparison.Ordinal);
+        Assert.Contains(outputPath, output, StringComparison.Ordinal);
+        Assert.DoesNotContain("source/", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("output/", output, StringComparison.Ordinal);
     }
 
     [TestMethod]
@@ -488,6 +545,35 @@ public sealed class OneDriveSourceCommandTests : IDisposable
         {
             AnsiConsole.Console = previousConsole;
         }
+    }
+
+    private sealed class ScriptedConsole(IAnsiConsole inner, IEnumerable<ConsoleKeyInfo> keys) : IAnsiConsole, IAnsiConsoleInput
+    {
+        private readonly Queue<ConsoleKeyInfo> pending = new(keys);
+
+        public Profile Profile => inner.Profile;
+
+        public IAnsiConsoleCursor Cursor => inner.Cursor;
+
+        public IAnsiConsoleInput Input => this;
+
+        public IExclusivityMode ExclusivityMode => inner.ExclusivityMode;
+
+        public RenderPipeline Pipeline => inner.Pipeline;
+
+        public void Clear(bool home) => inner.Clear(home);
+
+        public void Write(IRenderable renderable) => inner.Write(renderable);
+
+        public void WriteAnsi(Action<AnsiWriter> action) => inner.WriteAnsi(action);
+
+        public bool IsKeyAvailable() => pending.Count > 0;
+
+        public ConsoleKeyInfo? ReadKey(bool intercept) =>
+            pending.TryDequeue(out var key) ? key : throw new InvalidOperationException("No scripted key left.");
+
+        public Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken) =>
+            Task.FromResult(ReadKey(intercept));
     }
 
     private void SetupRemoteFolderWithPhoto(string downloadUrl)
@@ -543,17 +629,31 @@ public sealed class OneDriveSourceCommandTests : IDisposable
         });
     }
 
-    private OneDriveSourceCommand CreateCommand(string? sourcePath = null, SharedLinkProvider? testedProvider = null, ILoggerFactory? loggerFactory = null)
+    private OneDriveSourceCommand CreateCommand(string? sourcePath = null, SharedLinkProvider? testedProvider = null, ILoggerFactory? loggerFactory = null, IPathResolver? pathResolver = null, bool isInteractive = false)
     {
         var commandLogger = loggerFactory?.CreateLogger<OneDriveSourceCommand>() ?? Substitute.For<ILogger<OneDriveSourceCommand>>();
         var providerLogger = Substitute.For<ILogger<SharedLinkProvider>>();
         var provider = testedProvider ?? new SharedLinkProvider(httpClient, providerLogger);
-        var pathResolver = Substitute.For<IPathResolver>();
-        pathResolver.SourcePath.Returns(sourcePath ?? Path.GetTempPath());
+        var resolvedPathResolver = pathResolver ?? Substitute.For<IPathResolver>();
+        if (sourcePath is not null)
+        {
+            resolvedPathResolver.SourcePath.Returns(sourcePath);
+        }
+        else if (string.IsNullOrWhiteSpace(resolvedPathResolver.SourcePath))
+        {
+            resolvedPathResolver.SourcePath.Returns(Path.Combine(Path.GetTempPath(), "revela-source"));
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedPathResolver.OutputPath))
+        {
+            resolvedPathResolver.OutputPath.Returns(Path.Combine(Path.GetTempPath(), "revela-output"));
+        }
+
         var configMonitor = Substitute.For<Microsoft.Extensions.Options.IOptionsMonitor<OneDrivePluginConfig>>();
         configMonitor.CurrentValue.Returns(new OneDrivePluginConfig());
         var consoleCapabilities = Substitute.For<IConsoleCapabilities>();
+        consoleCapabilities.IsInteractive.Returns(isInteractive);
 
-        return new OneDriveSourceCommand(commandLogger, provider, pathResolver, configMonitor, consoleCapabilities);
+        return new OneDriveSourceCommand(commandLogger, provider, resolvedPathResolver, configMonitor, consoleCapabilities);
     }
 }

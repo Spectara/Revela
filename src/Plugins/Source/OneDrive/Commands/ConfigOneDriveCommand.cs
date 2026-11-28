@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using Spectara.Revela.Plugins.Source.OneDrive.Configuration;
+using Spectara.Revela.Plugins.Source.OneDrive.Providers;
 using Spectara.Revela.Sdk;
 using Spectara.Revela.Sdk.Configuration;
 using Spectara.Revela.Sdk.Configuration.Keys;
@@ -94,13 +95,20 @@ internal sealed partial class ConfigOneDriveCommand(
         {
             AnsiConsole.MarkupLine("[cyan]Configure OneDrive Source Plugin[/]\n");
 
+            var prompt = string.IsNullOrEmpty(current.ShareUrl)
+                ? "OneDrive share URL:"
+                : "OneDrive share URL (leave empty to keep the current URL):";
             shareUrl = AnsiConsole.Prompt(
-                new TextPrompt<string>("OneDrive share URL:")
-                    .DefaultValue(current.ShareUrl)
+                new TextPrompt<string>(prompt)
                     .AllowEmpty()
                     .Validate(url => ValidateShareUrl(url) is { } error
                         ? ValidationResult.Error($"[red]{Markup.Escape(error)}[/]")
                         : ValidationResult.Success()));
+
+            if (string.IsNullOrEmpty(shareUrl))
+            {
+                shareUrl = current.ShareUrl;
+            }
         }
         else
         {
@@ -130,7 +138,7 @@ internal sealed partial class ConfigOneDriveCommand(
         var panel = new Panel(
             $"[green]OneDrive source {action}![/]\n\n" +
             $"[bold]Configuration:[/] [cyan]project.json[/]\n" +
-            (string.IsNullOrEmpty(shareUrl) ? "" : $"[bold]Share URL:[/] [dim]{Markup.Escape(shareUrl)}[/]\n") +
+            (string.IsNullOrEmpty(shareUrl) ? "" : $"[bold]Share URL:[/] [dim]{Markup.Escape(SharedLinkProvider.RedactShareUrl(shareUrl))}[/]\n") +
             $"[bold]Output directory:[/] [cyan]{Markup.Escape(sourceDir)}/[/]\n\n" +
             $"[bold]Next steps:[/]\n" +
             $"1. Run [cyan]revela source onedrive sync[/] to fetch files\n" +

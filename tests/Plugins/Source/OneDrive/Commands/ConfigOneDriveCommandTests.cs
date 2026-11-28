@@ -49,6 +49,23 @@ public sealed class ConfigOneDriveCommandTests
     }
 
     [TestMethod]
+    public async Task Invoke_SignedShareUrl_PersistsFullValueButRedactsConfirmation()
+    {
+        const string shareUrl = "https://1drv.ms/f/s!SYNTHETIC_SHARE_SECRET?authkey=SYNTHETIC_AUTH_SECRET";
+        var settingsWriter = Substitute.For<IPluginSettingsWriter<OneDrivePluginConfig>>();
+        var command = CreateCommand(settingsWriter, isInteractive: false);
+
+        var (exitCode, output) = await InvokeAsync(command, ["--share-url", shareUrl]);
+
+        Assert.AreEqual(0, exitCode);
+        Assert.DoesNotContain("SYNTHETIC_SHARE_SECRET", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("SYNTHETIC_AUTH_SECRET", output, StringComparison.Ordinal);
+        await settingsWriter.Received(1).WriteAsync(
+            Arg.Is<JsonObject>(settings => (string?)settings[OneDrivePluginConfigKeys.ShareUrl] == shareUrl),
+            Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
     [DataRow("https://attacker.example/?fake=1drv.ms")]
     [DataRow("http://1drv.ms/f/s!example")]
     [DataRow("not a url")]
