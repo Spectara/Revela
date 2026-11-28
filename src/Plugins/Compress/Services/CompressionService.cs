@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 
 namespace Spectara.Revela.Plugins.Compress.Services;
 
@@ -65,6 +67,18 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
 {
     /// <summary>Minimum file size to compress (256 bytes).</summary>
     private const int MinFileSizeBytes = 256;
+
+    /// <summary>
+    /// Each active worker keeps one 256 KiB source buffer and one 256 KiB staged output buffer
+    /// in flight. The aggregate active window across all workers is capped so the compressor never
+    /// holds more than 16 MiB of buffered input/output data in memory at once.
+    /// </summary>
+    internal const int StreamingBufferBytes = 256 * 1024;
+    internal const int AggregateStreamingBufferBytes = 16 * 1024 * 1024;
+
+    internal static int MaxDegreeOfParallelism => Math.Max(
+        1,
+        Math.Min(Environment.ProcessorCount, AggregateStreamingBufferBytes / (2 * StreamingBufferBytes)));
 
     /// <summary>Gzip compression level (maximum).</summary>
     private const CompressionLevel GzipLevel = CompressionLevel.SmallestSize;
@@ -151,12 +165,13 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
 
         var processedCount = 0;
         var lockObj = new Lock();
+        var parallelism = MaxDegreeOfParallelism;
 
         await Parallel.ForEachAsync(
             files,
             new ParallelOptions
             {
-                MaxDegreeOfParallelism = Environment.ProcessorCount,
+                MaxDegreeOfParallelism = parallelism,
                 CancellationToken = cancellationToken
             },
             async (filePath, ct) =>
@@ -177,9 +192,7 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
                     return;
                 }
 
-                // Read original content once
-                var content = await File.ReadAllBytesAsync(filePath, ct);
-                var source = SourceFingerprint.FromContent(content);
+                var source = await ComputeSourceFingerprintAsync(filePath, ct);
 
                 // Keep sidecars compressed from identical content; compress the rest
                 var gzipSize = await ownership.GetReusableLengthAsync(filePath + ".gz", source, ct);
@@ -189,18 +202,18 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
                 {
                     LogUnchangedFile(logger, filePath);
                 }
-                gzipSize ??= await CompressGzipAsync(ownership, filePath, content, source, ct);
-                brotliSize ??= await CompressBrotliAsync(ownership, filePath, content, source, ct);
+                gzipSize ??= await CompressGzipAsync(ownership, filePath, source, ct);
+                brotliSize ??= await CompressBrotliAsync(ownership, filePath, source, ct);
 
                 // Update statistics (thread-safe)
                 lock (lockObj)
                 {
                     stats.Gzip.FileCount++;
-                    stats.Gzip.OriginalSize += content.Length;
+                    stats.Gzip.OriginalSize += source.Length;
                     stats.Gzip.CompressedSize += gzipSize.Value;
 
                     stats.Brotli.FileCount++;
-                    stats.Brotli.OriginalSize += content.Length;
+                    stats.Brotli.OriginalSize += source.Length;
                     stats.Brotli.CompressedSize += brotliSize.Value;
 
                     if (unchanged)
@@ -219,23 +232,89 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
         return stats;
     }
 
+    private static async Task<SourceFingerprint> ComputeSourceFingerprintAsync(string filePath, CancellationToken ct)
+    {
+        await using var stream = new FileStream(
+            filePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: StreamingBufferBytes,
+            options: FileOptions.SequentialScan);
+
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(StreamingBufferBytes);
+        var length = 0L;
+
+        try
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var read = await stream.ReadAsync(buffer.AsMemory(0, StreamingBufferBytes), ct);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                length += read;
+                hasher.AppendData(buffer, 0, read);
+            }
+
+            return new SourceFingerprint(length, Convert.ToHexString(hasher.GetHashAndReset()));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static async Task CopyStreamAsync(Stream source, Stream destination, CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(StreamingBufferBytes);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = await source.ReadAsync(buffer.AsMemory(0, StreamingBufferBytes), cancellationToken);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     /// <summary>
     /// Compresses content with Gzip and writes to .gz file.
     /// </summary>
     private async Task<long> CompressGzipAsync(
         CompressedSiteOwnership ownership,
         string filePath,
-        byte[] content,
         SourceFingerprint source,
         CancellationToken ct)
     {
         var size = await ownership.PublishAsync(filePath + ".gz", source, async (outputStream, cancellationToken) =>
         {
+            await using var inputStream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: StreamingBufferBytes,
+                options: FileOptions.SequentialScan);
             await using var gzipStream = new GZipStream(outputStream, GzipLevel, leaveOpen: true);
-            await gzipStream.WriteAsync(content, cancellationToken);
+            await CopyStreamAsync(inputStream, gzipStream, cancellationToken);
             await gzipStream.FlushAsync(cancellationToken);
         }, ct);
-        LogCompressedFile(logger, "Gzip", filePath, content.Length, size);
+        LogCompressedFile(logger, "Gzip", filePath, source.Length, size);
         return size;
     }
 
@@ -245,17 +324,23 @@ internal sealed partial class CompressionService(ILogger<CompressionService> log
     private async Task<long> CompressBrotliAsync(
         CompressedSiteOwnership ownership,
         string filePath,
-        byte[] content,
         SourceFingerprint source,
         CancellationToken ct)
     {
         var size = await ownership.PublishAsync(filePath + ".br", source, async (outputStream, cancellationToken) =>
         {
+            await using var inputStream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: StreamingBufferBytes,
+                options: FileOptions.SequentialScan);
             await using var brotliStream = new BrotliStream(outputStream, CompressionLevel.SmallestSize, leaveOpen: true);
-            await brotliStream.WriteAsync(content, cancellationToken);
+            await CopyStreamAsync(inputStream, brotliStream, cancellationToken);
             await brotliStream.FlushAsync(cancellationToken);
         }, ct);
-        LogCompressedFile(logger, "Brotli", filePath, content.Length, size);
+        LogCompressedFile(logger, "Brotli", filePath, source.Length, size);
         return size;
     }
 

@@ -31,6 +31,41 @@ public sealed class CompressionServiceTests
     public void Cleanup() => project.Dispose();
 
     [TestMethod]
+    public void MaxDegreeOfParallelism_UsesExplicitAggregateBufferBound()
+    {
+        var maximumBufferedBytes =
+            CompressionService.MaxDegreeOfParallelism *
+            2L *
+            CompressionService.StreamingBufferBytes;
+
+        Assert.IsLessThanOrEqualTo(
+            CompressionService.AggregateStreamingBufferBytes,
+            maximumBufferedBytes);
+        Assert.IsLessThanOrEqualTo(
+            Environment.ProcessorCount,
+            CompressionService.MaxDegreeOfParallelism);
+        Assert.IsGreaterThan(0, CompressionService.MaxDegreeOfParallelism);
+    }
+
+    [TestMethod]
+    public async Task CompressDirectoryAsync_LargeStreamingFile_CompressesAndRemainsStable()
+    {
+        var content = "<html><body>" + string.Join("", Enumerable.Repeat("<div>Repeated content for a large stream.</div>", 40000)) + "</body></html>";
+        var largePath = Path.Combine(testDirectory, "large.html");
+        await File.WriteAllTextAsync(largePath, content);
+
+        var stats = await service.CompressDirectoryAsync(testDirectory, project.OwnerDirectory());
+
+        Assert.AreEqual(1, stats.TotalFiles);
+        Assert.IsTrue(File.Exists(largePath + ".gz"));
+        Assert.IsTrue(File.Exists(largePath + ".br"));
+
+        await using var gzipStream = new GZipStream(File.OpenRead(largePath + ".gz"), CompressionMode.Decompress);
+        using var reader = new StreamReader(gzipStream);
+        Assert.AreEqual(content, await reader.ReadToEndAsync());
+    }
+
+    [TestMethod]
     public async Task CompressDirectoryAsync_CompressesHtmlFile()
     {
         // Arrange

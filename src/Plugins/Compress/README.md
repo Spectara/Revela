@@ -93,7 +93,7 @@ Cleanup, in contrast, is a pipeline step: `revela clean all` includes `clean com
 ## Requirements
 
 - Revela host of the same release version (plugins are packed and released together with Revela)
-- .NET 10.0 or later
+- .NET 11.0 or later
 
 ## License
 
