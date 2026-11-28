@@ -1,13 +1,16 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Spectara.Revela.Core.Helpers;
 
 /// <summary>
-/// Lexical path containment checks.
+/// Path containment checks.
 /// </summary>
 /// <remarks>
 /// Both paths are normalized with <see cref="Path.GetFullPath(string)"/> and trailing separators
 /// removed, then compared with <see cref="Path.GetRelativePath(string, string)"/>, which follows the
-/// platform's path case sensitivity (case-insensitive on Windows and macOS). Links are not resolved;
-/// see <see cref="DirectoryDeletionGuard"/> for link-aware deletion checks.
+/// platform's path case sensitivity (case-insensitive on Windows and macOS). Use
+/// <see cref="TryValidateContainedPath"/> for
+/// filesystem operations: it additionally rejects reparse points below the containing directory.
 /// </remarks>
 public static class PathContainment
 {
@@ -38,6 +41,71 @@ public static class PathContainment
     public static string Normalize(string path) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
+    /// <summary>
+    /// Validates a path before a filesystem operation.
+    /// </summary>
+    /// <remarks>
+    /// The containing directory is the trust boundary and may itself be a configured link.
+    /// Descendant links are rejected, including links in missing-path prefixes, so a checked path
+    /// cannot be redirected outside the boundary through a symbolic link, junction or other
+    /// reparse point. Call this again immediately before a sensitive commit/open.
+    /// </remarks>
+    /// <param name="containerPath">The containing directory.</param>
+    /// <param name="path">The path to validate.</param>
+    /// <param name="allowContainer">Whether <paramref name="containerPath"/> itself is allowed.</param>
+    /// <param name="normalizedPath">The normalized candidate path when validation succeeds.</param>
+    /// <param name="error">Why validation failed; <see langword="null"/> on success.</param>
+    public static bool TryValidateContainedPath(
+        string containerPath,
+        string path,
+        bool allowContainer,
+        [NotNullWhen(true)] out string? normalizedPath,
+        [NotNullWhen(false)] out string? error)
+    {
+        normalizedPath = null;
+        var container = Normalize(containerPath);
+        var candidate = Normalize(path);
+        if (!(allowContainer ? IsSameOrInside(container, candidate) : IsStrictlyInside(container, candidate)))
+        {
+            error = $"Path '{path}' is outside '{containerPath}'.";
+            return false;
+        }
+
+        var current = container;
+        if (!string.Equals(candidate, container, GetPathComparison()))
+        {
+            foreach (var segment in Path.GetRelativePath(container, candidate).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, segment);
+                try
+                {
+                    if (!IsReparsePoint(current))
+                    {
+                        continue;
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    error = $"Path '{path}' crosses an inaccessible path component '{current}': {exception.GetType().Name}.";
+                    return false;
+                }
+
+                error = $"Path '{path}' crosses the linked path component '{current}'.";
+                return false;
+            }
+        }
+
+        normalizedPath = candidate;
+        error = null;
+        return true;
+    }
+
+    /// <summary>Gets the platform comparison appropriate for filesystem paths.</summary>
+    public static StringComparison GetPathComparison() =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
     private static string GetRelativePath(string containerPath, string path) =>
         Path.GetRelativePath(Normalize(containerPath), Normalize(path));
 
@@ -45,4 +113,28 @@ public static class PathContainment
         Path.IsPathRooted(relative) ||
         relative == ".." ||
         relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    private static bool IsReparsePoint(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        var directory = new DirectoryInfo(path);
+        if (directory.LinkTarget is not null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
 }

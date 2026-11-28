@@ -76,4 +76,65 @@ public sealed class PathContainmentTests
 
         Assert.AreEqual(expected, result);
     }
+
+    [TestMethod]
+    public void TryValidateContainedPath_MissingDescendant_ValidatesLexically()
+    {
+        var root = Directory.CreateTempSubdirectory("revela-containment-").FullName;
+        try
+        {
+            var candidate = Path.Combine(root, "missing", "file.txt");
+
+            var result = PathContainment.TryValidateContainedPath(root, candidate, allowContainer: false, out var normalized, out var error);
+
+            Assert.IsTrue(result);
+            Assert.AreEqual(Path.GetFullPath(candidate), normalized);
+            Assert.IsNull(error);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void TryValidateContainedPath_LinkedDescendant_RejectsPath()
+    {
+        var root = Directory.CreateTempSubdirectory("revela-containment-").FullName;
+        var outside = Directory.CreateTempSubdirectory("revela-outside-").FullName;
+        var link = Path.Combine(root, "linked");
+        try
+        {
+            try
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException)
+            {
+                Assert.Inconclusive($"Cannot create a symbolic link in this test environment: {exception.Message}");
+                return;
+            }
+
+            var result = PathContainment.TryValidateContainedPath(
+                root,
+                Path.Combine(link, "file.txt"),
+                allowContainer: false,
+                out var normalized,
+                out var error);
+
+            Assert.IsFalse(result);
+            Assert.IsNull(normalized);
+            Assert.IsNotNull(error);
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
 }
