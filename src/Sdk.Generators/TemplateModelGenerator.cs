@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.Net;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
@@ -135,10 +137,11 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("namespace Spectara.Revela.Sdk.TemplateModels;");
         sb.AppendLine();
-        sb.AppendLine($"/// <summary>Auto-generated trim-safe Scriban projection for <see cref=\"{paramType}\"/>.</summary>");
+        var xmlParamType = WebUtility.HtmlEncode(paramType);
+        sb.AppendLine($"/// <summary>Auto-generated trim-safe Scriban projection for <see cref=\"{xmlParamType}\"/>.</summary>");
         sb.AppendLine($"internal static class {className}");
         sb.AppendLine("{");
-        sb.AppendLine($"    /// <summary>Builds a <see cref=\"ScriptObject\"/> from the public properties of a <see cref=\"{paramType}\"/>.</summary>");
+        sb.AppendLine($"    /// <summary>Builds a <see cref=\"ScriptObject\"/> from the public properties of a <see cref=\"{xmlParamType}\"/>.</summary>");
         sb.AppendLine($"    public static ScriptObject ToScriptObject(this {paramType} value)");
         sb.AppendLine("    {");
         sb.AppendLine("        var so = new ScriptObject();");
@@ -151,7 +154,7 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
         sb.AppendLine("        return so;");
         sb.AppendLine("    }");
         sb.AppendLine();
-        sb.AppendLine($"    /// <summary>Builds a <see cref=\"ScriptArray\"/> by projecting each element via <see cref=\"ToScriptObject({paramType})\"/>.</summary>");
+        sb.AppendLine($"    /// <summary>Builds a <see cref=\"ScriptArray\"/> by projecting each element via <see cref=\"ToScriptObject({xmlParamType})\"/>.</summary>");
         sb.AppendLine($"    public static ScriptArray ToScriptArray(this IEnumerable<{paramType}> values)");
         sb.AppendLine("    {");
         sb.AppendLine("        var arr = new ScriptArray();");
@@ -220,7 +223,8 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
     private static void EmitPropertyAssignment(StringBuilder sb, IPropertySymbol prop, HashSet<string> modelTypes)
     {
         var key = GetScriptName(prop);
-        var access = $"value.{prop.Name}";
+        var keyLiteral = SymbolDisplay.FormatLiteral(key, quote: true);
+        var access = $"value.{EscapeIdentifier(prop.Name)}";
         var propType = prop.Type;
         var isNullableRef = propType.NullableAnnotation == NullableAnnotation.Annotated && propType.IsReferenceType;
         var unwrapped = isNullableRef ? propType.WithNullableAnnotation(NullableAnnotation.NotAnnotated) : propType;
@@ -231,11 +235,11 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
         {
             if (isNullableRef)
             {
-                sb.AppendLine($"        if ({access} is not null) so[\"{key}\"] = {access}.ToScriptObject();");
+                sb.AppendLine($"        if ({access} is not null) so[{keyLiteral}] = {access}.ToScriptObject();");
             }
             else
             {
-                sb.AppendLine($"        so[\"{key}\"] = {access}.ToScriptObject();");
+                sb.AppendLine($"        so[{keyLiteral}] = {access}.ToScriptObject();");
             }
             return;
         }
@@ -257,7 +261,7 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
                 sb.AppendLine("                __nested[__kv.Key] = __kv.Value;");
             }
             sb.AppendLine("            }");
-            sb.AppendLine($"            so[\"{key}\"] = __nested;");
+            sb.AppendLine($"            so[{keyLiteral}] = __nested;");
             sb.AppendLine("        }");
             return;
         }
@@ -269,11 +273,11 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
         {
             if (isNullableRef)
             {
-                sb.AppendLine($"        if ({access} is not null) so[\"{key}\"] = {access}.ToScriptArray();");
+                sb.AppendLine($"        if ({access} is not null) so[{keyLiteral}] = {access}.ToScriptArray();");
             }
             else
             {
-                sb.AppendLine($"        so[\"{key}\"] = {access}.ToScriptArray();");
+                sb.AppendLine($"        so[{keyLiteral}] = {access}.ToScriptArray();");
             }
             return;
         }
@@ -283,11 +287,11 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
         // template models must not expose such property types.
         if (isNullableRef)
         {
-            sb.AppendLine($"        if ({access} is not null) so[\"{key}\"] = {access};");
+            sb.AppendLine($"        if ({access} is not null) so[{keyLiteral}] = {access};");
         }
         else
         {
-            sb.AppendLine($"        so[\"{key}\"] = {access};");
+            sb.AppendLine($"        so[{keyLiteral}] = {access};");
         }
     }
 
@@ -360,6 +364,12 @@ public sealed class TemplateModelGenerator : IIncrementalGenerator
 
         return PascalToSnake(prop.Name);
     }
+
+    private static string EscapeIdentifier(string identifier) =>
+        SyntaxFacts.GetKeywordKind(identifier) is SyntaxKind.None
+        && SyntaxFacts.GetContextualKeywordKind(identifier) is SyntaxKind.None
+            ? identifier
+            : "@" + identifier;
 
     private static string PascalToSnake(string input)
     {

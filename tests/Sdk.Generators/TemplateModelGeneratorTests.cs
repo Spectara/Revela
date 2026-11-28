@@ -68,6 +68,42 @@ public sealed class TemplateModelGeneratorTests
     }
 
     [TestMethod]
+    public void ToScriptObject_ScriptNameWithQuotesControlCharactersAndBackslashes_IsLiteralKey()
+    {
+        const string hostileName = "title\"] = value; //\nC:\\secret";
+        var nameLiteral = SymbolDisplay.FormatLiteral(hostileName, quote: true);
+
+        var result = Project($$"""
+            [RevelaTemplateModel]
+            public sealed class Model
+            {
+                [ScriptName({{nameLiteral}})]
+                public string Value { get; init; } = "safe";
+            }
+            """, "new Model()");
+
+        Assert.AreEqual("safe", result[hostileName]);
+        Assert.IsFalse(result.ContainsKey("value"));
+        Assert.HasCount(1, result);
+    }
+
+    [TestMethod]
+    public void ToScriptObject_PropertyNamedAfterKeyword_IsProjected()
+    {
+        var result = Project("""
+            [RevelaTemplateModel]
+            public sealed class Model
+            {
+                public string @event { get; init; } = "safe";
+                public string Record { get; init; } = "record";
+            }
+            """, "new Model()");
+
+        Assert.AreEqual("safe", result["event"]);
+        Assert.AreEqual("record", result["record"]);
+    }
+
+    [TestMethod]
     public void ToScriptObject_NestedModelsListsAndDictionaries_AreProjectedWithoutReflection()
     {
         var result = Project("""
