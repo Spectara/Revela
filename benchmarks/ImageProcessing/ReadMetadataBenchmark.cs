@@ -4,11 +4,10 @@ using Spectara.Revela.Features.Generate.Services;
 namespace Spectara.Revela.Benchmarks.ImageProcessing;
 
 /// <summary>
-/// The scan step of the production <see cref="NetVipsImageProcessor"/>: dimensions, EXIF/XMP and
-/// the average-colour placeholder for one photo.
+/// Measures the metadata scan used before an image is queued for processing.
 /// </summary>
 [MemoryDiagnoser]
-public class ReadMetadataBenchmark
+public sealed class ReadMetadataBenchmark
 {
     private NetVipsImageProcessor processor = null!;
     private string sourcePath = null!;

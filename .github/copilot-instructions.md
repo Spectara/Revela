@@ -7,7 +7,7 @@
 
 ## Project Overview
 
-**Revela** ([revela.website](https://revela.website)) is a **.NET 10 / C# 14**
+**Revela** ([revela.website](https://revela.website)) is a **.NET 11 / C# 15**
 static site generator for photographers, using Scriban, Markdig, NetVips and
 NuGet-based plugins.
 
@@ -101,7 +101,7 @@ These are enforced by `.editorconfig` (warnings → errors via `TreatWarningsAsE
 
 1. **`var` everywhere** — never spell out the type.
 2. **Private fields = `camelCase`** — NO underscore prefix.
-3. **`StringComparison.Ordinal`** on every string method (except char overloads like `StartsWith('-')`).
+3. **`StringComparison.Ordinal`** on string and char comparison overloads that accept it.
 4. **`CultureInfo.InvariantCulture`** on every formatting call.
 5. **`LoggerMessage` source generator** — never `logger.LogInformation($"...")`.
 6. **Never hardcode `"source"` / `"output"`** — inject `IPathResolver`.

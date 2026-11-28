@@ -5,28 +5,23 @@ using Spectara.Revela.Features.Generate.Services;
 namespace Spectara.Revela.Benchmarks.ImageProcessing;
 
 /// <summary>
-/// A batch of photos through the production <see cref="NetVipsImageProcessor"/>, scheduled like
-/// <c>ImageService</c>: <see cref="ImageWorkerPlan"/> picks the parallel images and the libvips
-/// threads per image.
+/// Processes eight photos with the same worker split used by <c>ImageService</c>.
 /// </summary>
 [MemoryDiagnoser]
-public class ProcessBatchBenchmark
+public sealed class ProcessBatchBenchmark
 {
+    private const int ImageCount = 8;
+    private const int Width = 6000;
+    private const int Height = 4000;
+
     private NetVipsImageProcessor processor = null!;
     private string sourcePath = null!;
     private string outputDirectory = null!;
     private IReadOnlyDictionary<string, int> formats = null!;
     private int workers;
 
-    /// <summary>
-    /// Output formats (comma-separated) encoded with the <c>revela config image</c> qualities.
-    /// </summary>
     [Params("jpg,webp", "avif,webp,jpg")]
     public string Formats { get; set; } = "jpg,webp";
-
-    private const int ImageCount = 8;
-    private const int Width = 6000;
-    private const int Height = 4000;
 
     [GlobalSetup]
     public void Setup()
@@ -43,22 +38,30 @@ public class ProcessBatchBenchmark
     public void IterationSetup() => ImageBenchmarkFixture.ClearDirectory(outputDirectory);
 
     [GlobalCleanup]
-    public void Cleanup() => Directory.Delete(outputDirectory, recursive: true);
+    public void Cleanup() => ImageBenchmarkFixture.DeleteDirectory(outputDirectory);
 
     [Benchmark]
     public async Task<int> ProcessBatch()
     {
-        var variants = 0;
+        var variantCount = 0;
         await Parallel.ForEachAsync(
             Enumerable.Range(0, ImageCount),
             new ParallelOptions { MaxDegreeOfParallelism = workers },
             async (index, cancellationToken) =>
             {
                 var slug = index.ToString("D3", CultureInfo.InvariantCulture);
-                var options = ImageBenchmarkFixture.CreateOptions(formats, outputDirectory, slug, Width, Height);
-                var image = await processor.ProcessImageAsync(sourcePath, options, cancellationToken: cancellationToken);
-                Interlocked.Add(ref variants, image.Variants.Count);
+                var options = ImageBenchmarkFixture.CreateOptions(
+                    formats,
+                    outputDirectory,
+                    slug,
+                    Width,
+                    Height);
+                var image = await processor.ProcessImageAsync(
+                    sourcePath,
+                    options,
+                    cancellationToken: cancellationToken);
+                Interlocked.Add(ref variantCount, image.Variants.Count);
             });
-        return variants;
+        return variantCount;
     }
 }

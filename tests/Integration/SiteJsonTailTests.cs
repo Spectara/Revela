@@ -44,7 +44,7 @@ public sealed class SiteJsonTailTests
 
         // Load the site tail exactly the way RenderService builds SiteModel.Site.
         var siteJson = File.ReadAllText(Path.Combine(project.RootPath, "site.json"));
-        var siteTail = JsonDocument.Parse(siteJson, RevelaJsonOptions.LenientDocument).RootElement.Clone();
+        var siteTail = JsonElement.Parse(siteJson, RevelaJsonOptions.LenientDocument);
 
         var engine = host.Services.GetRequiredService<ITemplateEngine>();
 

@@ -2263,7 +2263,7 @@ public sealed partial class GenerateAllEndToEndTests
         while ((searchIndex = html.IndexOf(hrefPrefix, searchIndex, StringComparison.Ordinal)) >= 0)
         {
             var valueStart = searchIndex + hrefPrefix.Length;
-            var valueEnd = html.IndexOf('"', valueStart);
+            var valueEnd = html.IndexOf('"', valueStart, StringComparison.Ordinal);
             if (valueEnd < 0)
             {
                 break;
@@ -2289,7 +2289,7 @@ public sealed partial class GenerateAllEndToEndTests
         while ((searchIndex = html.IndexOf(prefix, searchIndex, StringComparison.Ordinal)) >= 0)
         {
             var valueStart = searchIndex + prefix.Length;
-            var valueEnd = html.IndexOf('"', valueStart);
+            var valueEnd = html.IndexOf('"', valueStart, StringComparison.Ordinal);
             if (valueEnd < 0)
             {
                 break;

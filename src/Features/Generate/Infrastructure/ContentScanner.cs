@@ -139,7 +139,7 @@ internal sealed partial class ContentScanner(
             var subdirName = Path.GetFileName(subdirectory);
 
             // Skip folders starting with underscore (convention: _assets, _drafts, _static, etc.)
-            if (subdirName.StartsWith('_'))
+            if (subdirName.StartsWith('_', StringComparison.Ordinal))
             {
                 // Special case: _images folder at root level - scan images but don't create galleries
                 if (string.IsNullOrEmpty(relativePath) &&

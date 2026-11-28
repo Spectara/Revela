@@ -110,7 +110,7 @@ public sealed class ConfigFileWriterTests
 
         var configuration = new ConfigurationBuilder().AddJsonFile(path).Build();
         Assert.AreEqual("© 2026 Jürgen", configuration["copyright"]);
-        Assert.IsFalse(Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path)).StartsWith('\uFEFF'));
+        Assert.IsFalse(Encoding.UTF8.GetString(await File.ReadAllBytesAsync(path)).StartsWith('\uFEFF', StringComparison.Ordinal));
     }
 
     [TestMethod]

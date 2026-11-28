@@ -177,7 +177,7 @@ internal static class PhotoPageCatalog
     private static bool IsPhysical(Gallery gallery, Image image)
     {
         var directory = NormalizeSourcePath(image.SourcePath);
-        var lastSlash = directory.LastIndexOf('/');
+        var lastSlash = directory.LastIndexOf('/', StringComparison.Ordinal);
         directory = lastSlash < 0 ? string.Empty : directory[..lastSlash];
 
         return string.Equals(directory, NormalizeSourcePath(gallery.Path), StringComparison.OrdinalIgnoreCase);

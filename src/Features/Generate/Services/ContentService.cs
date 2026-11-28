@@ -112,7 +112,7 @@ internal sealed partial class ContentService(
             if (scanConfigChanged && manifestRepository.Images.Count > 0)
             {
                 LogScanConfigChanged(logger);
-                existingImages = new Dictionary<string, ImageContent>(StringComparer.OrdinalIgnoreCase);
+                existingImages = [with(StringComparer.OrdinalIgnoreCase)];
             }
             else
             {

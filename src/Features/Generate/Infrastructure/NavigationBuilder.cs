@@ -88,7 +88,7 @@ internal sealed partial class NavigationBuilder(ILogger<NavigationBuilder> logge
         // Get and sort subdirectories
         var subdirectories = directory
             .EnumerateDirectories()
-            .Where(d => !d.Name.StartsWith('.') && !d.Name.StartsWith('_'))  // Skip hidden and system dirs
+            .Where(d => !d.Name.StartsWith('.', StringComparison.Ordinal) && !d.Name.StartsWith('_', StringComparison.Ordinal))  // Skip hidden and system dirs
             .SortNatural(sortDescending)
             .ToList();
 

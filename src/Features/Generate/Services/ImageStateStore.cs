@@ -33,7 +33,7 @@ internal sealed partial class ImageStateStore(
     private const string FileName = "images.json";
 
     private readonly Lock stateLock = new();
-    private Dictionary<string, ProcessedImage> images = new(StringComparer.Ordinal);
+    private Dictionary<string, ProcessedImage> images = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Loads the state of the current project, replacing what is held in memory.

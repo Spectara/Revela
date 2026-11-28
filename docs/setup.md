@@ -2,9 +2,9 @@
 
 ## Prerequisites
 
-- **.NET 10 SDK** (or later)
+- **.NET 11 SDK** (see `global.json` for the pinned version)
 - **Git**
-- **Visual Studio 2022** / **VS Code** / **Rider** (optional, but recommended)
+- **Visual Studio 2026** / **VS Code** / **Rider** (optional, but recommended)
 
 ---
 
@@ -249,7 +249,7 @@ Should show:
 ### Directory.Build.props
 
 Central MSBuild properties for all projects:
-- Target framework (net10.0)
+- Target framework (net11.0)
 - Nullable enabled
 - TreatWarningsAsErrors
 - Package metadata
@@ -267,7 +267,7 @@ Pins .NET SDK version:
 ```json
 {
   "sdk": {
-    "version": "10.0.101"
+    "version": "11.0.100"
   }
 }
 ```
@@ -275,7 +275,7 @@ Pins .NET SDK version:
 ### .editorconfig
 
 Code style rules:
-- C# 14 best practices
+- C# 15 best practices
 - Formatting rules
 - Naming conventions
 - Analyzer settings

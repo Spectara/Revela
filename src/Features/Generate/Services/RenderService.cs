@@ -402,7 +402,8 @@ internal sealed partial class RenderService(
         try
         {
             var json = await File.ReadAllTextAsync(siteJsonPath, cancellationToken);
-            return JsonDocument.Parse(json, RevelaJsonOptions.LenientDocument).RootElement.Clone();
+            using var document = JsonDocument.Parse(json, RevelaJsonOptions.LenientDocument);
+            return document.RootElement.Clone();
         }
         catch (JsonException)
         {
@@ -418,11 +419,11 @@ internal sealed partial class RenderService(
         }
 
         var normalized = basePath.Trim();
-        if (!normalized.StartsWith('/'))
+        if (!normalized.StartsWith('/', StringComparison.Ordinal))
         {
             normalized = "/" + normalized;
         }
-        if (!normalized.EndsWith('/'))
+        if (!normalized.EndsWith('/', StringComparison.Ordinal))
         {
             normalized += "/";
         }
@@ -1274,7 +1275,7 @@ internal sealed partial class RenderService(
         IReadOnlyList<Image> localImages,
         CancellationToken cancellationToken)
     {
-        if (source.StartsWith('$'))
+        if (source.StartsWith('$', StringComparison.Ordinal))
         {
             return source.ToUpperInvariant() switch
             {

@@ -1,12 +1,11 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
-  <!-- Override namespace: insert "Benchmarks" before the project name -->
-  <!-- Base sets: {Prefix}.{ProjectName} → we want: {Prefix}.Benchmarks.{ProjectName} -->
+
   <PropertyGroup>
     <AssemblyName>$(RevelaNamespacePrefix).Benchmarks.$(MSBuildProjectName)</AssemblyName>
     <RootNamespace>$(AssemblyName)</RootNamespace>
   </PropertyGroup>
-  <!-- Relax strict code analysis for benchmark projects -->
+
   <PropertyGroup>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>

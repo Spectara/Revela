@@ -54,7 +54,7 @@ internal sealed class ContentCheck(IPathResolver pathResolver) : ICheck
                 continue;
             }
 
-            var normalized = content.EndsWith('\n') ? content : content + "\n";
+            var normalized = content.EndsWith('\n', StringComparison.Ordinal) ? content : content + "\n";
             var template = Template.Parse(normalized, lexerOptions: new LexerOptions
             {
                 Mode = ScriptMode.FrontMatterAndContent,

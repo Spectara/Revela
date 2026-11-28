@@ -148,7 +148,7 @@ internal sealed class EmbeddedResourceProvider
     /// </remarks>
     private static string ConvertResourceNameToPath(string resourceSuffix)
     {
-        var lastDot = resourceSuffix.LastIndexOf('.');
+        var lastDot = resourceSuffix.LastIndexOf('.', StringComparison.Ordinal);
         if (lastDot < 0)
         {
             return resourceSuffix;

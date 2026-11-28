@@ -28,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- HttpClient and JSON serialization are built into .NET 10 -->
+    <!-- HttpClient and JSON serialization are built into .NET 11 -->
     <!-- Microsoft.Graph and Azure.Identity are for OAuth (not needed for shared links) -->
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />

@@ -23,7 +23,7 @@ public readonly record struct ArtifactId
         var separator = value.IndexOf('/', StringComparison.Ordinal);
         if (separator <= 0 ||
             !ProjectPaths.IsValidOwner(value[..separator]) ||
-            value.EndsWith('/') ||
+            value.EndsWith('/', StringComparison.Ordinal) ||
             value.Contains("//", StringComparison.Ordinal) ||
             value.Contains('\\', StringComparison.Ordinal) ||
             value.Any(char.IsWhiteSpace))

@@ -9,7 +9,7 @@ namespace Spectara.Revela.Cli.Hosting;
 /// </summary>
 internal sealed class PipelineStepOrderProvider : IPipelineStepOrderProvider
 {
-    private readonly Dictionary<(string Category, string Name), int> orders = new(StringTupleCategoryNameComparer.Instance);
+    private readonly Dictionary<(string Category, string Name), int> orders = [with(StringTupleCategoryNameComparer.Instance)];
 
     /// <summary>
     /// Registers the order for a pipeline step.

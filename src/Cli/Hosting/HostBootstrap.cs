@@ -171,7 +171,7 @@ internal static class HostBootstrap
         var start = message.IndexOf('\'', StringComparison.Ordinal);
         if (start >= 0)
         {
-            var end = message.IndexOf('\'', start + 1);
+            var end = message.IndexOf('\'', start + 1, StringComparison.Ordinal);
             if (end > start + 1)
             {
                 return message[(start + 1)..end];

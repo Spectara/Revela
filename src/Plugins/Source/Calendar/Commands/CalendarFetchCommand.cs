@@ -152,7 +152,7 @@ internal sealed partial class CalendarFetchCommand(
 
     private static string ResolveOutputPath(string sourcePath, string output)
     {
-        if (string.IsNullOrWhiteSpace(output) || output.Contains(':', StringComparison.Ordinal) || output.EndsWith('/') || output.EndsWith('\\'))
+        if (string.IsNullOrWhiteSpace(output) || output.Contains(':', StringComparison.Ordinal) || output.EndsWith('/', StringComparison.Ordinal) || output.EndsWith('\\', StringComparison.Ordinal))
         {
             throw new ArgumentException("Invalid feed output file.", nameof(output));
         }

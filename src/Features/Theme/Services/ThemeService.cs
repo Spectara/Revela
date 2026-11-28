@@ -343,7 +343,7 @@ internal sealed partial class ThemeService(
         allEntries.AddRange(templateResolver.GetAllEntries());
         allEntries.AddRange(assetResolver.GetAllEntries());
 
-        var isFolder = filePattern.EndsWith('/') || filePattern.EndsWith('\\');
+        var isFolder = filePattern.EndsWith('/', StringComparison.Ordinal) || filePattern.EndsWith('\\', StringComparison.Ordinal);
         var normalizedPattern = filePattern.TrimEnd('/', '\\').Replace('\\', '/');
 
         List<ResolvedFileInfo> matchingEntries;

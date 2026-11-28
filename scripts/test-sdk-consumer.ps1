@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tests the SDK NuGet generator with an isolated .NET 10 / C# 14 consumer.
+    Tests the SDK NuGet generator with an isolated .NET 11 / C# 15 consumer.
 .DESCRIPTION
     Packs the SDK unless PackageDirectory is supplied. Uses only the tested SDK
     package and an explicit Scriban reference, with repository build inheritance
@@ -93,8 +93,8 @@ function New-PluginConsumer {
     @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>14</LangVersion>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageType>RevelaPlugin</PackageType>
@@ -201,8 +201,8 @@ try {
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>14</LangVersion>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
@@ -305,7 +305,7 @@ internal static class HostStyleSettings
             throw "Consumer isolation property $property is not false."
         }
     }
-    if ($evaluation.Properties.TargetFramework -ne 'net10.0' -or $evaluation.Properties.LangVersion -ne '14' -or
+    if ($evaluation.Properties.TargetFramework -ne 'net11.0' -or $evaluation.Properties.LangVersion -ne '15' -or
         $evaluation.Properties.EnableConfigurationBindingGenerator -eq 'true') {
         throw 'Consumer framework/language/configuration generator settings are not isolated as expected.'
     }

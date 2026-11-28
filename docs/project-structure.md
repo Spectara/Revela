@@ -55,7 +55,8 @@ Spectara.Revela/
 │
 ├── benchmarks/                     # Performance benchmarks
 │   ├── Directory.Build.props       # Inserts "Benchmarks" segment, relaxes analysis
-│   └── ImageProcessing/
+│   ├── Directory.Packages.props    # Benchmark-only package versions
+│   └── ImageProcessing/            # Current production image pipeline benchmarks
 │
 ├── samples/                        # Example projects (not in solution)
 │   ├── showcase/                   # Feature demo (Git-tracked test images)
@@ -115,6 +116,8 @@ Each subfolder's `Directory.Build.props` inserts its segment between the prefix 
 **Exceptions:**
 - `src/Cli/` overrides `AssemblyName` to `revela` (executable name)
 - `src/Sdk/` sets explicit `PackageId` = `Spectara.Revela.Sdk`
+- `benchmarks/ImageProcessing/` uses `revela` as `AssemblyName` solely to reuse
+  Generate's existing friend-assembly boundary; it keeps the benchmark root namespace
 
 ## Build Configuration Files
 
@@ -124,7 +127,7 @@ Central configuration inherited by **all** projects:
 
 - **`RevelaNamespacePrefix`** — `Spectara.Revela` (single source of truth)
 - **`AssemblyName`** / **`RootNamespace`** — auto-generated from prefix + project name
-- **Target framework** — `net10.0`, C# 14, nullable enabled
+- **Target framework** — `net11.0`, C# 15, nullable enabled
 - **Code analysis** — `TreatWarningsAsErrors`, `EnableNETAnalyzers`, `AnalysisLevel=latest-all`
 - **Package metadata** — Authors, License, Repository URL, etc.
 - **Versioning** — `VersionPrefix` with `-dev` suffix in Debug
@@ -169,7 +172,7 @@ Each subfolder's props file follows the same pattern:
 | `src/Themes/` | `PackageId = $(AssemblyName)` |
 | `tests/` | `IsPackable = false`, custom output paths (`Tests.{Name}`) |
 | `tests/Plugins/` | *(inherits from tests/)* |
-| `benchmarks/` | `IsPackable = false`, relaxed analysis (`TreatWarningsAsErrors = false`) |
+| `benchmarks/` | `IsPackable = false`, relaxed code analysis |
 
 ### Output Path Collision Avoidance
 
@@ -202,6 +205,9 @@ Tests and source projects can share the same `MSBuildProjectName` (e.g., both `s
 
 ### New benchmark (`benchmarks/{Name}/`)
 
-1. Create folder and `{Name}.csproj` with `<OutputType>Exe</OutputType>`
-2. Namespace becomes `Spectara.Revela.Benchmarks.{Name}` automatically
-3. Code analysis is relaxed (no warnings-as-errors)
+1. Create `{Name}.csproj` with `<OutputType>Exe</OutputType>`.
+2. Add benchmark-only package versions to `benchmarks/Directory.Packages.props`.
+3. Keep fixture setup deterministic and benchmark the production implementation;
+   do not copy a benchmark-only approximation of production logic.
+4. Add the project to `Spectara.Revela.slnx` when the benchmark is intended for
+   the repository-wide build.

@@ -2,13 +2,16 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- Generate grants its internal image APIs to the embedded host assembly name "revela".
+         Reuse that existing friend-assembly boundary without exposing production internals. -->
+    <AssemblyName>revela</AssemblyName>
+    <RootNamespace>$(RevelaNamespacePrefix).Benchmarks.ImageProcessing</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 
-  <!-- Benchmarks the production pipeline (internal types via InternalsVisibleTo in Generate.csproj). -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Features\Generate\Generate.csproj" />
   </ItemGroup>

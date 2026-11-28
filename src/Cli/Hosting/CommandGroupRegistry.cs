@@ -52,7 +52,7 @@ internal sealed class CommandGroupRegistry
     /// </summary>
     public const int DefaultOrder = 50;
 
-    private readonly Dictionary<string, int> orderMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> orderMap = [with(StringComparer.OrdinalIgnoreCase)];
     private int nextDynamicOrder = DefaultOrder;
 
     /// <summary>

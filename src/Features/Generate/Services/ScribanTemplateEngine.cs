@@ -291,7 +291,7 @@ internal sealed partial class ScribanTemplateEngine(
     private static Uri CreateSiteRoot(string baseUrl, string basePath)
     {
         var origin = new Uri(baseUrl.Length == 0 ? "https://revela.invalid/" : baseUrl.TrimEnd('/') + "/", UriKind.Absolute);
-        return basePath.StartsWith('/') ? new Uri(origin, basePath.TrimEnd('/') + "/") : origin;
+        return basePath.StartsWith('/', StringComparison.Ordinal) ? new Uri(origin, basePath.TrimEnd('/') + "/") : origin;
     }
 
     private static string AbsoluteVariantUrl(object? image, int size, string format, string assetsBasePath, string baseUrl, string basePath, string currentPagePath)
@@ -487,7 +487,7 @@ internal sealed partial class ScribanTemplateEngine(
             return "N/A";
         }
 
-        return $"f/{fNumber.Value:0.#}";
+        return string.Format(CultureInfo.InvariantCulture, "f/{0:0.#}", fNumber.Value);
     }
 
     /// <summary>

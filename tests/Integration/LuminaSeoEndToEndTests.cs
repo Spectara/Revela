@@ -339,7 +339,7 @@ public sealed partial class LuminaSeoEndToEndTests
         var start = html.IndexOf(prefix, StringComparison.Ordinal);
         Assert.IsGreaterThanOrEqualTo(0, start, $"Missing '{prefix}'.");
         start += prefix.Length;
-        return html[start..html.IndexOf('"', start)];
+        return html[start..html.IndexOf('"', start, StringComparison.Ordinal)];
     }
 
     private static int CountOccurrences(string text, string value)

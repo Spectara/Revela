@@ -112,14 +112,14 @@ public sealed partial class ThemeStrings
 
         while (index < text.Length)
         {
-            var open = text.IndexOf('{', index);
+            var open = text.IndexOf('{', index, StringComparison.Ordinal);
             if (open < 0)
             {
                 builder.Append(text, index, text.Length - index);
                 break;
             }
 
-            var close = text.IndexOf('}', open + 1);
+            var close = text.IndexOf('}', open + 1, StringComparison.Ordinal);
             if (close > open + 1
                 && int.TryParse(text.AsSpan(open + 1, close - open - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var position)
                 && position < args.Count)

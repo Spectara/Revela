@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -11,44 +12,42 @@ using Image = NetVips.Image;
 namespace Spectara.Revela.Benchmarks.ImageProcessing;
 
 /// <summary>
-/// Shared setup that drives the production image pipeline the way <c>ImageService</c> does.
+/// Shared setup that exercises the production image processor and worker plan.
 /// </summary>
 internal static class ImageBenchmarkFixture
 {
-    /// <summary>
-    /// Sizes of the bundled Lumina theme (<c>src/Themes/Lumina/Configuration/images.json</c>).
-    /// </summary>
-    public static readonly IReadOnlyList<int> LuminaSizes = [160, 320, 480, 640, 720, 960, 1280, 1440, 1920, 2560];
+    private const int JpegQuality = 95;
 
     /// <summary>
-    /// Qualities written by <c>revela config image</c> (jpg:90, webp:85, avif:75).
+    /// Responsive sizes configured by the bundled Lumina theme.
     /// </summary>
-    private static readonly Dictionary<string, int> DefaultQualities = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["jpg"] = 90,
-        ["webp"] = 85,
-        ["avif"] = 75
-    };
+    public static IReadOnlyList<int> LuminaSizes { get; } =
+        [160, 320, 480, 640, 720, 960, 1280, 1440, 1920, 2560];
+
+    private static readonly FrozenDictionary<string, int> DefaultQualities =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["jpg"] = 90,
+            ["webp"] = 85,
+            ["avif"] = 75
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     public static NetVipsImageProcessor CreateProcessor() => new(
         NullLogger<NetVipsImageProcessor>.Instance,
         new CameraModelMapper(new FixedOptionsMonitor<GenerateConfig>(new GenerateConfig())));
 
-    /// <summary>
-    /// Parses a format list such as <c>"jpg,webp"</c> into format → default quality.
-    /// </summary>
     public static IReadOnlyDictionary<string, int> ParseFormats(string formats) => formats
         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .ToDictionary(format => format, format => DefaultQualities[format], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Encoder efforts as <c>ImageService</c> passes them for the default <see cref="ImageConfig"/>:
-    /// only values that differ from the libvips default (AVIF effort 2).
-    /// </summary>
-    public static IReadOnlyDictionary<string, int> DefaultEfforts(IReadOnlyDictionary<string, int> formats) =>
+    public static IReadOnlyDictionary<string, int> DefaultEfforts(
+        IReadOnlyDictionary<string, int> formats) =>
         formats.ContainsKey("avif")
-            ? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["avif"] = ImageConfig.DefaultAvifEffort }
-            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            ? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["avif"] = ImageConfig.DefaultAvifEffort
+            }
+            : [with(StringComparer.OrdinalIgnoreCase)];
 
     public static ImageProcessingOptions CreateOptions(
         IReadOnlyDictionary<string, int> formats,
@@ -62,14 +61,15 @@ internal static class ImageBenchmarkFixture
             Sizes = [.. LuminaSizes, Math.Max(width, height)],
             OutputDirectory = outputDirectory,
             ImageSlug = imageSlug,
+            ResizeMode = "longest",
             Width = width,
-            Height = height
+            Height = height,
+            MaxSize = 0
         };
 
-    /// <summary>
-    /// Applies the production worker plan and returns the number of images to process in parallel.
-    /// </summary>
-    public static int ApplyWorkerPlan(int imageCount, IReadOnlyDictionary<string, int> formats)
+    public static int ApplyWorkerPlan(
+        int imageCount,
+        IReadOnlyDictionary<string, int> formats)
     {
         var plan = ImageWorkerPlan.Create(
             Environment.ProcessorCount,
@@ -82,13 +82,16 @@ internal static class ImageBenchmarkFixture
     }
 
     /// <summary>
-    /// Returns a cached, deterministic photo-like JPEG (smoothed noise, camera-style dimensions).
+    /// Returns a cached deterministic, photo-like JPEG with camera dimensions.
     /// </summary>
     public static string GetTestImage(int width, int height)
     {
         var directory = Path.Combine(Path.GetTempPath(), "revela-benchmarks");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, string.Create(CultureInfo.InvariantCulture, $"source-{width}x{height}.jpg"));
+        var fileName = string.Create(
+            CultureInfo.InvariantCulture,
+            $"source-{width}x{height}-q{JpegQuality}.jpg");
+        var path = Path.Combine(directory, fileName);
         if (File.Exists(path))
         {
             return path;
@@ -96,17 +99,32 @@ internal static class ImageBenchmarkFixture
 
         using var noise = Image.Gaussnoise(width, height, mean: 128, sigma: 40, seed: 42);
         using var smooth = noise.Gaussblur(1.5);
-        using var rgb = smooth.Bandjoin(smooth.Rot180(), smooth.Flip(Enums.Direction.Horizontal));
-        using var srgb = rgb.Cast(Enums.BandFormat.Uchar).Copy(interpretation: Enums.Interpretation.Srgb);
-        var temporaryPath = path + ".tmp.jpg";
-        srgb.Jpegsave(temporaryPath, q: 95);
-        File.Move(temporaryPath, path, overwrite: true);
+        using var rotated = smooth.Rot180();
+        using var flipped = smooth.Flip(Enums.Direction.Horizontal);
+        using var rgb = smooth.Bandjoin(rotated, flipped);
+        using var srgb = rgb.Cast(Enums.BandFormat.Uchar).Copy(
+            interpretation: Enums.Interpretation.Srgb);
+        var temporaryPath = path + $".{Guid.NewGuid():N}.tmp.jpg";
+
+        try
+        {
+            srgb.Jpegsave(temporaryPath, q: JpegQuality);
+            File.Move(temporaryPath, path);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+
         return path;
     }
 
     public static string CreateOutputDirectory(string name)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "revela-benchmarks", $"{name}-{Guid.NewGuid():N}");
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "revela-benchmarks",
+            $"{name}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         return directory;
     }
@@ -118,9 +136,22 @@ internal static class ImageBenchmarkFixture
             return;
         }
 
-        foreach (var child in Directory.GetDirectories(directory))
+        foreach (var file in Directory.EnumerateFiles(directory))
+        {
+            File.Delete(file);
+        }
+
+        foreach (var child in Directory.EnumerateDirectories(directory))
         {
             Directory.Delete(child, recursive: true);
+        }
+    }
+
+    public static void DeleteDirectory(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 

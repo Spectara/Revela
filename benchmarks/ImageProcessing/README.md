@@ -1,49 +1,44 @@
 # Image Processing Benchmarks
 
-Benchmarks for Revela's **production** image pipeline. They call the real
-`NetVipsImageProcessor` and `ImageWorkerPlan` from `src/Features/Generate`
-(internal types, visible through `InternalsVisibleTo` in `Generate.csproj`), so a
-change to the pipeline shows up here without copying code.
+Executable benchmarks for Revela's production image path. The suite calls
+`NetVipsImageProcessor` and `ImageWorkerPlan` from `src/Features/Generate`, so it
+measures the current scan, resize, encode and worker-planning implementation
+instead of a copied approximation.
 
-## Running Benchmarks
+The benchmark executable reuses Generate's existing `revela` friend-assembly
+boundary to access those internal implementation types. It is intentionally
+not packaged or published as part of Revela.
+
+## Run
 
 ```bash
 cd benchmarks/ImageProcessing
 
-# Run all benchmarks (1 warmup + 3 measured iterations each)
+# All cases
 dotnet run -c Release -- --filter *
 
-# Run one benchmark
+# One workload
 dotnet run -c Release -- --filter *ProcessImage*
 dotnet run -c Release -- --filter *ProcessBatch*
 dotnet run -c Release -- --filter *ReadMetadata*
 
-# Smoke check: every case once, no statistics
+# One invocation per case, without statistical analysis
 dotnet run -c Release -- --filter * --job dry
-
-# List available benchmarks
-dotnet run -c Release -- --list flat
 ```
 
-Benchmarks run in-process (`--inProcess` is added automatically): BenchmarkDotNet's
-out-of-process runner requires the `.csproj` file name to match the assembly name
-(`Spectara.Revela.Benchmarks.ImageProcessing`). Each operation takes seconds, so the
-in-process overhead is negligible.
+Benchmarks run in-process by default and use one warmup plus three measured
+iterations. Override either choice by supplying `--inProcess`/`--job` options
+explicitly. The deterministic 6000×4000 source JPEG is created once under the
+system temporary directory's `revela-benchmarks` folder.
 
-The source photo is a deterministic, photo-like 6000×4000 JPEG (24 MP), generated once
-into `%TEMP%/revela-benchmarks/` (`$TMPDIR` on Linux/macOS). Delete it to regenerate.
+## Workloads
 
-## Benchmarks
+| Benchmark | Coverage |
+|-----------|----------|
+| `ProcessImageBenchmark` | One 24 MP photo across current Lumina sizes, with JPG, WebP, AVIF and combined JPG/WebP cases |
+| `ProcessBatchBenchmark` | Eight 24 MP photos through the production `ImageWorkerPlan`, for common and all-format batches |
+| `ReadMetadataBenchmark` | Dimensions, EXIF/XMP and the shrink-on-load colour/gamut scan for one photo |
 
-All benchmarks use the bundled Lumina sizes (160–2560 px, plus the full resolution)
-and the qualities written by `revela config image` (jpg 90, webp 85, avif 75) with the
-default encoder efforts.
-
-| Benchmark | What it measures |
-|-----------|------------------|
-| **ProcessImageBenchmark** | One photo through `ProcessImageAsync` per format set (`jpg`, `webp`, `avif`, `jpg,webp`) |
-| **ProcessBatchBenchmark** | Eight photos in parallel, scheduled like `ImageService` (`ImageWorkerPlan` workers and libvips threads per image), for `jpg,webp` and `avif,webp,jpg` |
-| **ReadMetadataBenchmark** | The scan step (`ReadMetadataAsync`): dimensions, EXIF/XMP and the average-colour placeholder |
-
-To compare an alternative strategy, change the production code on a branch and run the
-same benchmark on both branches.
+Every processing iteration starts from a clean, isolated output directory.
+Compare Release builds on the same machine and keep the benchmark process
+otherwise idle for useful results.

@@ -58,8 +58,8 @@ internal sealed partial class CompressedSiteOwnership : IDisposable
     private readonly SemaphoreSlim mutationGate = new(1, 1);
     private readonly string root;
     private readonly string recordPath;
-    private readonly Dictionary<string, OwnedFile> entries = new(PathComparer);
-    private readonly Dictionary<string, OwnedFile> uncommitted = new(PathComparer);
+    private readonly Dictionary<string, OwnedFile> entries = [with(PathComparer)];
+    private readonly Dictionary<string, OwnedFile> uncommitted = [with(PathComparer)];
     private int pendingChanges;
     private bool faulted;
     private byte[]? savedManifest;
@@ -428,7 +428,7 @@ internal sealed partial class CompressedSiteOwnership : IDisposable
         var components = relativePath.Split('/');
         if (Path.IsPathRooted(relativePath) || components.Any(component =>
             string.IsNullOrEmpty(component) || component is "." or ".." ||
-            component.EndsWith('.') || component.EndsWith(' ') ||
+            component.EndsWith('.', StringComparison.Ordinal) || component.EndsWith(' ', StringComparison.Ordinal) ||
             component.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             component.Contains('\\', StringComparison.Ordinal) || component.Contains(':', StringComparison.Ordinal)))
         {

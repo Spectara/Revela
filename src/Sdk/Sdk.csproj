@@ -39,16 +39,12 @@
 
   <ItemGroup>
     <!-- Minimal dependencies - abstractions only! -->
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <!-- Bundles the .NET Configuration Binding Source Generator (CBSG)
          analyzer; CBSG intercepts the BindConfiguration calls inside
          AddRevelaConfigSections and emits a trim/AOT-safe typed binder.
          The runtime reflection-based binder shipped in the same package is
          unused after interception and trimmed away by ILLink. -->
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
     <PackageReference Include="Spectre.Console" />
@@ -58,11 +54,10 @@
   <!-- Public API tracking: every public SDK change must be recorded in PublicAPI.Unshipped.txt
        (RS0016 new API / RS0017 removed API; errors via TreatWarningsAsErrors), so it is visible in
        review. Move entries to PublicAPI.Shipped.txt when a release is published to nuget.org.
-       PrivateAssets keeps the analyzer out of the SDK package's dependencies. -->
+       The analyzer package includes these files automatically; PrivateAssets keeps the analyzer
+       out of the SDK package's dependencies. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
-    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
-    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
   <Target Name="_RevelaPackSourceGenerator" DependsOnTargets="PrepareProjectReferences">

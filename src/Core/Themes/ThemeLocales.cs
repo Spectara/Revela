@@ -50,7 +50,7 @@ public static class ThemeLocales
                 chain.Add(current);
             }
 
-            var separator = current.LastIndexOf('-');
+            var separator = current.LastIndexOf('-', StringComparison.Ordinal);
             current = separator > 0 ? current[..separator] : null;
         }
 
@@ -195,7 +195,7 @@ public static class ThemeLocales
             .Select(file => file.Replace('\\', '/'))
             .Where(file => file.StartsWith(Folder + "/", StringComparison.OrdinalIgnoreCase)
                 && file.EndsWith(FileExtension, StringComparison.OrdinalIgnoreCase)
-                && file.IndexOf('/', Folder.Length + 1) < 0)];
+                && file.IndexOf('/', Folder.Length + 1, StringComparison.Ordinal) < 0)];
 
     private static void ReadThemeFile(Dictionary<string, string> strings, ITheme theme, List<string> files, string fileName)
     {

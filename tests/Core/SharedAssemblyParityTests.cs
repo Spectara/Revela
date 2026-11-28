@@ -163,7 +163,7 @@ public sealed class SharedAssemblyParityTests
                   <PropertyGroup>
                     <PackageType>RevelaPlugin</PackageType>
                     <AssemblyName>{pluginAssembly}</AssemblyName>
-                    <TargetFramework>net10.0</TargetFramework>
+                    <TargetFramework>net11.0</TargetFramework>
                     <OutputPath>{outDirWithSeparator}</OutputPath>
                   </PropertyGroup>
                   <Import Project="{targetsFile}" />
@@ -221,20 +221,14 @@ public sealed class SharedAssemblyParityTests
             startInfo.ArgumentList.Add("/v:quiet");
             startInfo.ArgumentList.Add("/nodeReuse:false");
 
-            using var process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException("Failed to start 'dotnet msbuild'.");
-
-            var standardOutput = process.StandardOutput.ReadToEnd();
-            var standardError = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-
-            if (process.ExitCode == 0)
+            var result = Process.RunAndCaptureText(startInfo);
+            if (result.ExitStatus.ExitCode == 0)
             {
                 return;
             }
 
-            lastExit = process.ExitCode;
-            lastOutput = standardOutput + Environment.NewLine + standardError;
+            lastExit = result.ExitStatus.ExitCode;
+            lastOutput = result.StandardOutput + Environment.NewLine + result.StandardError;
         }
 
         Assert.AreEqual(

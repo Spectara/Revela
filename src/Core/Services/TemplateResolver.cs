@@ -11,7 +11,7 @@ public sealed partial class TemplateResolver(ILogger<TemplateResolver> logger) :
     private const string LayoutFileName = "Layout.revela";
     private const string RevelaExtension = ".revela";
 
-    private readonly Dictionary<string, ResolvedEntry> templates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ResolvedEntry> templates = [with(StringComparer.OrdinalIgnoreCase)];
     private string? localThemePath;
     private bool isInitialized;
 

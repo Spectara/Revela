@@ -234,7 +234,7 @@ internal sealed partial class NetVipsImageProcessor(
             {
                 if (!formatsPerSize.TryGetValue(size, out var formatSet))
                 {
-                    formatSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    formatSet = [with(StringComparer.OrdinalIgnoreCase)];
                     formatsPerSize[size] = formatSet;
                 }
 

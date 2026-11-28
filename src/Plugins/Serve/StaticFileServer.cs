@@ -217,7 +217,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
 
             // Get requested path, default to index.html
             var urlPath = request.Url?.LocalPath ?? "/";
-            if (urlPath.EndsWith('/'))
+            if (urlPath.EndsWith('/', StringComparison.Ordinal))
             {
                 urlPath += "index.html";
             }
@@ -483,7 +483,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
 
         for (var i = 0; i < segments.Length; i++)
         {
-            if (segments[i] is "." || !segments[i].StartsWith('.'))
+            if (segments[i] is "." || !segments[i].StartsWith('.', StringComparison.Ordinal))
             {
                 continue;
             }

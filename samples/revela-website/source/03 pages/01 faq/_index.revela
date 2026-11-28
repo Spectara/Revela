@@ -28,7 +28,7 @@ Windows (x64 and ARM64), macOS (Apple Silicon), and Linux (x64 and ARM64). Every
 
 ### Does Revela require Node.js, Ruby, or Python?
 
-No. The Standalone and Full [downloads](../downloads/) are self-contained programs with nothing else to install. Only the optional .NET global tool needs the .NET 10 SDK; its `.nupkg` files are attached to each [GitHub Release](https://github.com/Spectara/Revela/releases) (Revela is not on NuGet.org yet).
+No. The Standalone and Full [downloads](../downloads/) are self-contained programs with nothing else to install. Only the optional .NET global tool needs the .NET 11 SDK; its `.nupkg` files are attached to each [GitHub Release](https://github.com/Spectara/Revela/releases) (Revela is not on NuGet.org yet).
 
 ---
 

@@ -51,7 +51,7 @@ The modular edition: the `revela` host executable plus a `packages/` folder that
 ---
 ## .NET Global Tool <small>(for developers)</small>
 
-If you already have the [.NET 10 SDK](https://dotnet.microsoft.com/download) installed, you can install Revela as a global tool. Revela is **not on NuGet.org yet**: download `Spectara.Revela.<version>.nupkg` (plus the plugin and theme `.nupkg` files you need) from [GitHub Releases](https://github.com/Spectara/Revela/releases) into a folder, then install from there:
+If you already have the [.NET 11 SDK](https://dotnet.microsoft.com/download) installed, you can install Revela as a global tool. Revela is **not on NuGet.org yet**: download `Spectara.Revela.<version>.nupkg` (plus the plugin and theme `.nupkg` files you need) from [GitHub Releases](https://github.com/Spectara/Revela/releases) into a folder, then install from there:
 
 ```bash
 dotnet tool install -g Spectara.Revela --version <version> --add-source ./revela-packages
@@ -72,7 +72,7 @@ dotnet tool update -g Spectara.Revela --version <version> --add-source ./revela-
 
 | | **Standalone** | **Full** | **.NET Tool** |
 |---|---|---|---|
-| Prerequisites | none | none | .NET 10 SDK |
+| Prerequisites | none | none | .NET 11 SDK |
 | Download size | smallest | larger | smallest |
 | Built-in plugins | all (fixed) | all (removable) | core only |
 | Custom plugins | ❌ | ✅ | ✅ |

@@ -145,7 +145,7 @@ internal sealed partial class ThemeExtractCommand(
 
         // Normalize path
         var normalizedPath = filePath.Replace('\\', '/');
-        var isFolder = normalizedPath.EndsWith('/') || !Path.HasExtension(normalizedPath);
+        var isFolder = normalizedPath.EndsWith('/', StringComparison.Ordinal) || !Path.HasExtension(normalizedPath);
 
         // Find matching entries
         var templateEntries = templateResolver.GetAllEntries();
