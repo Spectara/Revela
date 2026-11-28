@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **.NET 11 and C# 15** - Revela now targets .NET 11. The .NET tool and plugin development require the .NET 11 SDK; self-contained downloads still require no .NET installation. .NET 11 raises the minimum x64 CPU requirement to x86-64-v2 and requires LSE on Windows ARM64.
+- **Plugin package compatibility** - Installs select the nearest compatible target framework and validate archive entries before overwriting installed files.
+- **Image processing benchmarks** - The benchmark suite now exercises the current production image processing pipeline.
+
 ## [0.0.1-beta.23] - 2026-10-27
 
 ### Changed

@@ -9,6 +9,7 @@ This directory hosts all automation used to build, test, sign, and ship Revela. 
 | Workflow           | File                                     | Triggers                                                     | Purpose                                                                                                                                                    |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CI                 | [ci.yml](ci.yml)                         | Push/PR to `main` (subject to path filters), nightly schedule, manual dispatch | Ubuntu Release build, full-solution tests with coverage and formatting; Windows tests; linux-x64 Native AOT smoke; macOS tests on `main`, nightly and manual runs. |
+| Sample Validation  | [sample-validation.yml](sample-validation.yml) | Sample/script changes on push/PR to `main`, or manual dispatch | Builds `Cli.Embedded` once, then generates temporary copies of all four checked-in samples and verifies pages, links, images, assets, `CNAME` and `.nojekyll`. |
 | Release            | [release.yml](release.yml)               | `v*` tag push or manual dispatch with `version`              | Validate, test and pack, verify actual platform archives, attest and sign. Only tag pushes create a GitHub Release; no NuGet.org publication.             |
 | Deploy Website     | [deploy-website.yml](deploy-website.yml) | Reusable call after Release publication, or manual dispatch  | Automatic: caller's exact commit and tag. Manual: explicit source ref and existing release tag. Both generate and check before publishing to GitHub Pages. |
 | Dependency Updates | [Dependabot](../dependabot.yml)          | Weekly (Monday), automatic                                   | Creates PRs for outdated NuGet packages and GitHub Actions.                                                                                                |
@@ -97,6 +98,18 @@ template kind proves the published binary. A final check fails if the run modifi
 CI does not package releases or run a custom workflow-contract suite. Package and
 SDK-consumer checks, the other RIDs and the Full/Core editions remain in Release
 against the actual artifacts.
+
+Sample-only changes run in the separate **Sample Validation** workflow. It keeps
+the path-filtered code CI cheap while still exercising the checked-in sample
+projects on pull requests. The workflow builds `Cli.Embedded` once and reuses
+that build for all local-only samples. It stages every project under the runner
+temporary directory, so generation cannot rewrite checked-in source or output.
+The same `scripts/verify-samples.ps1` checker verifies the deployed website
+after generation, avoiding separate marker/link check implementations.
+
+The OneDrive sample is generated from checked-in `_index.revela` metadata but is
+not synced in PR CI because that would require network access to its public
+share. Its remote command coverage remains in the plugin tests.
 
 ## Release Stages
 

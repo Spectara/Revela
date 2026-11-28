@@ -1,45 +1,57 @@
 # Revela Website
 
-Source project for [revela.website](https://revela.website) — the official project homepage.
+Source project for [revela.website](https://revela.website), the product website
+and documentation catalog.
 
-This is **not** a typical photography portfolio but uses Revela's page and content features to build the documentation site. It also serves as a **real-world example of theme customization** — showing how to extend and override the built-in Lumina theme without forking it.
+This is not a typical photography portfolio. It demonstrates page-heavy content,
+documentation navigation and local overrides for the built-in Lumina theme.
 
 ## Theme Customization Example
 
-The `themes/Lumina/` folder demonstrates Revela's **theme override system**: any file placed here takes priority over the same path in the built-in theme package.
+Files below `themes/Lumina/` take priority over the corresponding files in the
+built-in theme:
 
-```
+```text
 themes/Lumina/
 ├── Assets/
-│   ├── website.css              # Custom styles for the documentation site
-│   ├── prism.css                # Syntax highlighting theme
-│   └── prism.js                 # Syntax highlighting library
+│   ├── website.css
+│   ├── prism.css
+│   └── prism.js
 ├── Body/
-│   ├── home.revela              # Custom homepage layout (replaces default)
-│   └── docs.revela              # Custom documentation page layout (new)
+│   ├── home.revela
+│   ├── docs.revela
+│   └── Page.revela
 └── Partials/
-    ├── Favicon.revela           # Custom favicon partial (replaces default)
-    ├── GalleryGrid.revela       # Homepage inline-gallery presentation
-    └── HeaderNavigation.revela  # Custom navigation (replaces default)
+    ├── Favicon.revela
+    ├── HeaderNavigation.revela
+    ├── Navigation.revela
+    └── PrimaryLinks.revela
 ```
 
-**What this demonstrates:**
+The custom `home.revela` and `docs.revela` bodies define landing-page and
+documentation layouts. The partials customize navigation and favicon output.
+`site.json` scopes the Prism assets to documentation pages. The rest of Lumina
+still comes from the built-in theme, so no fork is required.
 
-- **Override body templates** — `home.revela` replaces the default homepage with a landing page design
-- **Add new page types** — `docs.revela` is a layout for documentation pages (not in the base theme)
-- **Override partials** — `Favicon.revela` and `HeaderNavigation.revela` replace specific UI components
-- **Style inline galleries** — `GalleryGrid.revela` customizes the homepage `[[gallery]]` block
-- **Add custom assets** — CSS/JS files referenced via `site.json`, with optional page scopes
-- **No theme fork needed** — Only the changed files are in the project, the rest comes from the theme package
+## Generate Locally
 
-## Usage
-
-```bash
-cd samples/revela-website
-revela generate all
-revela serve
+```powershell
+Push-Location samples/revela-website
+dotnet run --project ../../src/Cli.Embedded -- generate all
+Pop-Location
 ```
 
-## Deployment
+The checked-in docs and screenshots are sufficient for local generation. The
+optional homepage photo strip is synced from OneDrive only during deployment
+and is excluded from Git.
 
-Deployed automatically via GitHub Actions ([deploy-website.yml](../../.github/workflows/deploy-website.yml)) when a new release is published.
+## Verification and Deployment
+
+[sample-validation.yml](../../.github/workflows/sample-validation.yml) runs on
+sample changes. It builds `Cli.Embedded` once, generates a temporary copy of the
+website and checks pages, local links, images, assets, `CNAME` and `.nojekyll`.
+
+[deploy-website.yml](../../.github/workflows/deploy-website.yml) uses an explicit
+published release tag. It replaces download placeholders, syncs the optional
+homepage photos, generates the site and runs the same output checks before
+uploading the GitHub Pages artifact.

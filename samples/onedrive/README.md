@@ -1,115 +1,114 @@
 # OneDrive Sample Project
 
-This sample demonstrates using the OneDrive Source Plugin to download images from a shared OneDrive folder.
+This sample demonstrates the Source.OneDrive plugin with a public, read-only
+OneDrive share.
 
 ## Configuration
 
-### `project.json`
-
-Project-specific settings (input/output directories, resolutions, etc.) and the OneDrive share link. Plugin settings live below `plugins`, keyed by the plugin's configuration key (`oneDrive`):
+The plugin is configured in `project.json`, not in a separate file below
+`plugins/`:
 
 ```json
 {
   "plugins": {
     "oneDrive": {
-      "shareUrl": "https://1drv.ms/f/..."
+      "shareUrl": "https://1drv.ms/f/...",
+      "defaultConcurrency": 8
     }
   }
 }
 ```
 
-> **Tip:** Override it for a single run with `SPECTARA__REVELA__PLUGINS__ONEDRIVE__SHAREURL=...`.
+The section and field casing above are significant. Supported optional fields
+are `defaultConcurrency`, `includePatterns` and `excludePatterns`.
 
-### `site.json`
+For a single run, override the share URL with
+`SPECTARA__REVELA__PLUGINS__ONEDRIVE__SHAREURL=...`.
 
-Site metadata (title, description, author, etc.)
+`site.json` contains the site's title, description, author and copyright.
 
-## Usage
+## Sync and Generate
 
-### 1. Sync images from OneDrive
+With an installed Revela edition:
 
-```bash
-cd samples/onedrive
+```powershell
+Push-Location samples/onedrive
 revela source onedrive sync
-```
-
-This syncs all images from the shared OneDrive folder into `source/`.
-
-If you're running from the repo without installing the global tool:
-
-```powershell
-Push-Location "samples/onedrive"
-dotnet run --project "../../src/Cli" -- source onedrive sync
+revela generate all
 Pop-Location
 ```
 
-### 2. Generate the site
+From this repository, use the embedded host because it links Source.OneDrive:
+
+```powershell
+Push-Location samples/onedrive
+dotnet run --project ../../src/Cli.Embedded -- source onedrive sync
+dotnet run --project ../../src/Cli.Embedded -- generate all
+Pop-Location
+```
+
+The sync command downloads new or changed files into `source/`. Useful preview
+commands are:
 
 ```bash
-revela generate
+revela source onedrive sync --dry-run
+revela source onedrive sync --dry-run --show-files
 ```
 
-This processes images and generates the static site in `output/`.
+Run `revela source onedrive sync --clean --yes` only when you intend to remove
+local image and Markdown files that are no longer present in the share.
 
-From the repo:
+## `_index.revela` Front Matter
 
-```powershell
-Push-Location "samples/onedrive"
-dotnet run --project "../../src/Cli" -- generate
-Pop-Location
-```
+Page and gallery metadata uses `_index.revela` with TOML front matter:
 
-## Folder Structure
+```toml
++++
+title = "Fireworks"
+slug = "fireworks"
+description = "New Year's Eve celebrations"
++++
 
-After running both commands:
-
-```
-onedrive/
-├── project.json        # Project + plugin settings
-├── site.json           # Site metadata
-├── source/             # Downloaded images (gitignored)
-│   ├── 01 Events/
-│   │   ├── _index.md   # Section metadata
-│   │   ├── Fireworks/
-│   │   │   ├── _index.md
-│   │   │   └── *.jpg
-│   │   └── Racing/
-│   │       ├── _index.md
-│   │       └── *.jpg
-│   ├── 02 Miscellaneous/
-│   │   ├── _index.md
-│   │   └── *.jpg
-│   └── 03 Pages/
-│       └── _index.md   # hidden: true
-└── output/             # Generated site (gitignored)
-    ├── index.html
-    └── images/
-```
-
-## Directory Metadata (_index.md)
-
-Each directory can have an optional `_index.md` file with YAML frontmatter:
-
-```yaml
----
-title: Custom Display Title
-slug: custom-url-slug
-description: SEO description
-hidden: true
----
-
-Optional body content in Markdown.
+Optional page body in Markdown.
 ```
 
 | Field | Description |
 |-------|-------------|
-| `title` | Overrides display name (instead of folder name) |
-| `slug` | Custom URL segment (only affects last segment) |
-| `description` | For SEO and display purposes |
-| `hidden` | Hide from navigation (page still generated) |
+| `title` | Display name and navigation label |
+| `slug` | Overrides the final URL segment |
+| `description` | Description used for display and SEO |
+| `hidden` | Hides the page from navigation without preventing generation |
+| `container` | Navigation grouping only; no page body is rendered |
 
-## Notes
+## Representative Layout
 
-- The `source/` and `output/` folders are excluded from Git
-- The OneDrive share link is read-only and public (no authentication required)
-- Images retain their EXIF metadata for gallery display
+The remote share controls the complete downloaded tree. The checked-in metadata
+illustrates this layout:
+
+```text
+onedrive/
+├── project.json
+├── site.json
+├── source/
+│   ├── _index.revela
+│   ├── 01 Events/
+│   │   ├── Fireworks/
+│   │   │   └── _index.revela
+│   │   └── Racing/
+│   │       └── _index.revela
+│   └── 03 Pages/
+│       ├── About/
+│       │   └── _index.revela
+│       └── Statistics/
+│           └── _index.revela
+└── output/
+```
+
+`source/` is ignored by `samples/onedrive/.gitignore`, while `output/` and
+Revela's `.revela/` data are ignored by the repository-level `.gitignore`.
+
+The share URL in `project.json` is public and read-only. PR CI generates the
+checked-in metadata without contacting OneDrive; the network sync is excluded
+because it requires the remote share. Sync commands and configuration are
+covered by the plugin's tests and the product website's
+[OneDrive Source documentation](https://revela.website/docs/plugins/source-onedrive/).

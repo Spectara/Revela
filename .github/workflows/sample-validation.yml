@@ -1,0 +1,57 @@
+name: Sample Validation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'samples/**'
+      - 'scripts/verify-samples.ps1'
+      - '.github/workflows/sample-validation.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'samples/**'
+      - 'scripts/verify-samples.ps1'
+      - '.github/workflows/sample-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sample-validation-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  generate-and-verify:
+    name: Generate & verify samples
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/Directory.Packages.props'
+
+      - name: Build embedded CLI
+        run: |
+          dotnet restore src/Cli.Embedded/Cli.Embedded.csproj
+          dotnet build src/Cli.Embedded/Cli.Embedded.csproj --no-restore -c Release
+
+      - name: Generate and verify local samples
+        shell: pwsh
+        run: ./scripts/verify-samples.ps1 -Configuration Release
