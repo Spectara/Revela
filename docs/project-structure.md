@@ -53,11 +53,6 @@ Spectara.Revela/
 │       │   └── OneDrive/
 │       └── Statistics/
 │
-├── benchmarks/                     # Performance benchmarks
-│   ├── Directory.Build.props       # Inserts "Benchmarks" segment, relaxes analysis
-│   ├── Directory.Packages.props    # Benchmark-only package versions
-│   └── ImageProcessing/            # Current production image pipeline benchmarks
-│
 ├── samples/                        # Example projects (not in solution)
 │   ├── showcase/                   # Feature demo (Git-tracked test images)
 │   ├── onedrive/                   # Real-world OneDrive source
@@ -111,13 +106,10 @@ Each subfolder's `Directory.Build.props` inserts its segment between the prefix 
 | `src/Themes/` | `Themes` | `Spectara.Revela.Themes.Lumina` |
 | `tests/` | `Tests` | `Spectara.Revela.Tests.Core` |
 | `tests/Plugins/` | `Tests.Plugins` | `Spectara.Revela.Tests.Plugins.Compress` |
-| `benchmarks/` | `Benchmarks` | `Spectara.Revela.Benchmarks.ImageProcessing` |
 
 **Exceptions:**
 - `src/Cli/` overrides `AssemblyName` to `revela` (executable name)
 - `src/Sdk/` sets explicit `PackageId` = `Spectara.Revela.Sdk`
-- `benchmarks/ImageProcessing/` uses `revela` as `AssemblyName` solely to reuse
-  Generate's existing friend-assembly boundary; it keeps the benchmark root namespace
 
 ## Build Configuration Files
 
@@ -172,7 +164,6 @@ Each subfolder's props file follows the same pattern:
 | `src/Themes/` | `PackageId = $(AssemblyName)` |
 | `tests/` | `IsPackable = false`, custom output paths (`Tests.{Name}`) |
 | `tests/Plugins/` | *(inherits from tests/)* |
-| `benchmarks/` | `IsPackable = false`, relaxed code analysis |
 
 ### Output Path Collision Avoidance
 
@@ -202,12 +193,3 @@ Tests and source projects can share the same `MSBuildProjectName` (e.g., both `s
 1. Create folder and `{Name}.csproj` — namespace becomes `Spectara.Revela.Tests.{Name}`
 2. `IsPackable`, `InternalsVisibleTo`, and output paths are handled by Directory.Build.props
 3. Add to `Spectara.Revela.slnx`
-
-### New benchmark (`benchmarks/{Name}/`)
-
-1. Create `{Name}.csproj` with `<OutputType>Exe</OutputType>`.
-2. Add benchmark-only package versions to `benchmarks/Directory.Packages.props`.
-3. Keep fixture setup deterministic and benchmark the production implementation;
-   do not copy a benchmark-only approximation of production logic.
-4. Add the project to `Spectara.Revela.slnx` when the benchmark is intended for
-   the repository-wide build.
