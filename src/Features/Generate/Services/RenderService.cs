@@ -231,6 +231,7 @@ internal sealed partial class RenderService(
                 config.ThemeName,
                 cancellationToken);
             var photoMemberships = BuildPhotoMemberships(galleries, preparedGalleryMetadata, photoTemplate is not null);
+            var photoMembershipsByGallery = BuildPhotoMembershipsByGallery(photoMemberships);
 
             // Build the photo-page catalog when the theme resolves Body/Photo.revela.
             // Validation runs here — before any output is written — so a route collision
@@ -293,6 +294,7 @@ internal sealed partial class RenderService(
                 photoTemplate is not null,
                 preparedGalleryMetadata,
                 photoMemberships,
+                photoMembershipsByGallery,
                 allImagesBySourcePath)
             {
                 GalleryGridTemplate = new Lazy<string?>(() => LoadTemplate(GalleryGridTemplateKey)),
@@ -638,9 +640,9 @@ internal sealed partial class RenderService(
         CancellationToken cancellationToken)
     {
         var metadata = run.PreparedGalleryMetadata[gallery];
-        var memberships = run.PhotoMemberships
-            .Where(membership => ReferenceEquals(membership.Gallery, gallery))
-            .ToList();
+        var memberships = run.PhotoMembershipsByGallery.TryGetValue(gallery, out var galleryMemberships)
+            ? galleryMemberships
+            : [];
         var relativeBasePath = UrlBuilder.CalculateBasePath(gallery.Slug);
         var basePath = CalculateSiteBasePath(run.Config, relativeBasePath);
         var assetsBasePath = CalculateAssetsBasePath(run.Config, relativeBasePath);
@@ -985,6 +987,14 @@ internal sealed partial class RenderService(
     /// (no previous/next). <c>| gallery</c> blocks add none, unless the photo has no gallery or
     /// grid membership anywhere — then the page context is used so its photo page has a way back.
     /// </remarks>
+    private static IReadOnlyDictionary<Gallery, IReadOnlyList<PhotoMembership>> BuildPhotoMembershipsByGallery(
+        IReadOnlyList<PhotoMembership> memberships) =>
+        memberships
+            .GroupBy(membership => membership.Gallery)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PhotoMembership>)[.. group]);
+
     private static IReadOnlyList<PhotoMembership> BuildPhotoMemberships(
         IReadOnlyList<Gallery> galleries,
         IReadOnlyDictionary<Gallery, PreparedGalleryMetadata> preparedGalleryMetadata,
@@ -1209,6 +1219,7 @@ internal sealed partial class RenderService(
         bool SupportsPhotoPages,
         IReadOnlyDictionary<Gallery, PreparedGalleryMetadata> PreparedGalleryMetadata,
         IReadOnlyList<PhotoMembership> PhotoMemberships,
+        IReadOnlyDictionary<Gallery, IReadOnlyList<PhotoMembership>> PhotoMembershipsByGallery,
         IReadOnlyDictionary<string, Image> ImagesBySourcePath)
     {
         /// <summary>Gets <c>Partials/GalleryGrid.revela</c>, loaded on first use.</summary>

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Spectara.Revela.Commands;
 using Spectara.Revela.Features.Generate;
 using Spectara.Revela.Features.Generate.Abstractions;
+using Spectara.Revela.Features.Generate.Infrastructure;
 using Spectara.Revela.Sdk;
 using Spectara.Revela.Sdk.Abstractions;
 using Spectara.Revela.Tests.Shared.Fixtures;
@@ -11,38 +12,69 @@ using Spectara.Revela.Themes.Lumina;
 namespace Spectara.Revela.Tests.Integration;
 
 /// <summary>
-/// Renders pages with the revela.website theme override (samples/revela-website/themes/Lumina,
-/// linked into the test output) on top of Lumina.
+/// Renders the checked-in revela.website sample with its Lumina overrides.
 /// </summary>
 [TestClass]
 [TestCategory("E2E")]
 public sealed partial class WebsiteThemeEndToEndTests
 {
     [TestMethod]
-    public async Task RenderAsync_DocsSidebar_ListsThirdLevelPages()
+    public async Task RenderAsync_CheckedInWebsiteInput_RendersEveryPageAndThemeStructure()
     {
-        var pages = await RenderWebsiteAsync();
+        var website = await RenderWebsiteAsync();
 
-        var guidePage = Sidebar(pages["docs/guide/source-structure/index.html"]);
-        Assert.Contains(">Static Files</a>", guidePage);
-        Assert.Contains("aria-current=\"page\">Source Structure</a>", guidePage);
+        Assert.HasCount(
+            website.ExpectedPages.Count,
+            website.Pages.Keys.Where(IsIndexPage),
+            "Every non-container checked-in _index.revela file must produce one HTML page.");
+        foreach (var expectedPage in website.ExpectedPages)
+        {
+            Assert.IsTrue(
+                website.Pages.TryGetValue(expectedPage, out var html),
+                $"Checked-in sample page '{expectedPage}' was not rendered.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(html), expectedPage);
+        }
 
-        var staticFiles = Sidebar(pages["docs/guide/source-structure/static-files/index.html"]);
-        Assert.Contains("aria-current=\"page\">Static Files</a>", staticFiles);
-        Assert.AreEqual(1, AriaCurrentPattern().Count(staticFiles), "Only the current page is marked.");
-        Assert.Contains(">Source Structure</a>", staticFiles);
-        Assert.Contains(">Pages</a>", staticFiles);
-    }
-
-    [TestMethod]
-    public async Task RenderAsync_WebsitePages_HeadingLevelsNeverSkip()
-    {
-        var pages = await RenderWebsiteAsync();
-
-        foreach (var (page, html) in pages)
+        foreach (var (page, html) in website.Pages)
         {
             HeadingOrderAssert.Sequential(page, html);
         }
+
+        var guidePage = Sidebar(website.Pages["docs/guide/source-structure/index.html"]);
+        Assert.Contains("<summary>Docs menu</summary>", guidePage);
+        Assert.Contains("<nav aria-label=\"Docs\">", guidePage);
+        Assert.Contains("<span>Guide</span>", guidePage);
+        Assert.Contains(">Static Files</a>", guidePage);
+        Assert.Contains("aria-current=\"page\">Source Structure</a>", guidePage);
+
+        var staticFiles = Sidebar(
+            website.Pages["docs/guide/source-structure/static-files/index.html"]);
+        Assert.Contains("aria-current=\"page\">Static Files</a>", staticFiles);
+        Assert.AreEqual(1, AriaCurrentPattern().Count(staticFiles), "Only the current page is marked.");
+        Assert.Contains("<span>Guide</span>", staticFiles);
+        Assert.Contains(">Source Structure</a>", staticFiles);
+        Assert.Contains(">Creating Pages</a>", staticFiles);
+        Assert.Contains(">CLI Reference</a>", staticFiles);
+
+        var home = website.Pages["index.html"];
+        Assert.Contains("Reveal what <em>you</em> see.", home);
+        Assert.Contains("<h1>Revela</h1>", home);
+        Assert.Contains("<article>", home);
+
+        var docs = website.Pages["docs/get-started/first-site/index.html"];
+        Assert.Contains("_assets/prism.js", docs);
+        Assert.Contains("_assets/website.css", docs);
+
+        var faq = website.Pages["pages/faq/index.html"];
+        Assert.Contains("<article>", faq);
+        Assert.DoesNotContain("_assets/prism.js", faq);
+
+        Assert.Contains("CNAME", website.OutputFiles);
+        Assert.Contains("robots.txt", website.OutputFiles);
+        Assert.Contains("favicon/site.webmanifest", website.OutputFiles);
+        Assert.Contains("_assets/website.css", website.OutputFiles);
+        Assert.Contains("_assets/prism.js", website.OutputFiles);
+        Assert.Contains("404.html", website.Pages.Keys);
     }
 
     private static string Sidebar(string html)
@@ -53,31 +85,21 @@ public sealed partial class WebsiteThemeEndToEndTests
         return html[start..end];
     }
 
-    /// <summary>
-    /// Renders a docs tree three levels deep below the Docs section:
-    /// Docs / Guide (container) / Source Structure / Static Files, plus Guide / Pages.
-    /// </summary>
-    private static async Task<IReadOnlyDictionary<string, string>> RenderWebsiteAsync()
+    private static async Task<RenderedWebsite> RenderWebsiteAsync()
     {
-        using var project = TestProject.Create(p => p
-            .WithProjectJson(new { project = new { name = "Website" }, theme = new { name = "Lumina" } })
-            .WithSiteJson(new { title = "Revela", author = "Test", description = "Site description" }));
+        var sampleRoot = FindSampleRoot();
+        using var project = TestProject.Create();
 
-        var themeSource = Path.Combine(AppContext.BaseDirectory, "WebsiteTheme");
+        CopyDirectory(Path.Combine(sampleRoot, "source"), project.SourcePath);
+        CopyFile(
+            Path.Combine(sampleRoot, "project.json"),
+            project.ProjectJsonPath);
+        CopyFile(
+            Path.Combine(sampleRoot, "site.json"),
+            Path.Combine(project.RootPath, "site.json"));
+
         var themeTarget = Path.Combine(project.RootPath, ProjectPaths.Themes, "Lumina");
-        foreach (var file in Directory.GetFiles(themeSource, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(themeTarget, Path.GetRelativePath(themeSource, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
-
-        await WriteIndexAsync(project, "", "+++\ntitle = \"Revela\"\n+++\n");
-        await WriteIndexAsync(project, "01 Docs", "+++\ntitle = \"Docs\"\ntemplate = \"docs\"\n+++\nDocs intro.\n");
-        await WriteIndexAsync(project, "01 Docs/01 Guide", "+++\ntitle = \"Guide\"\ncontainer = true\n+++\n");
-        await WriteIndexAsync(project, "01 Docs/01 Guide/01 Source-Structure", "+++\ntitle = \"Source Structure\"\ntemplate = \"docs\"\n+++\n## Folders\n");
-        await WriteIndexAsync(project, "01 Docs/01 Guide/01 Source-Structure/Static-Files", "+++\ntitle = \"Static Files\"\ntemplate = \"docs\"\n+++\n## Favicon\n");
-        await WriteIndexAsync(project, "01 Docs/01 Guide/02 Pages", "+++\ntitle = \"Pages\"\ntemplate = \"docs\"\n+++\nPages text.\n");
+        CopyDirectory(Path.Combine(sampleRoot, "themes", "Lumina"), themeTarget);
 
         using var host = RevelaTestHost.Build(project.RootPath, services =>
         {
@@ -90,20 +112,104 @@ public sealed partial class WebsiteThemeEndToEndTests
 
         Assert.IsTrue(scan.Success, scan.ErrorMessage);
         Assert.IsTrue(render.Success, render.ErrorMessage);
-        return Directory.GetFiles(project.OutputPath, "*.html", SearchOption.AllDirectories)
+        var pages = Directory.GetFiles(project.OutputPath, "*.html", SearchOption.AllDirectories)
             .ToDictionary(
                 path => Path.GetRelativePath(project.OutputPath, path).Replace('\\', '/'),
                 File.ReadAllText,
                 StringComparer.Ordinal);
+        var outputFiles = Directory.GetFiles(
+                project.OutputPath,
+                "*",
+                SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(project.OutputPath, path).Replace('\\', '/'))
+            .ToHashSet(StringComparer.Ordinal);
+
+        return new RenderedWebsite(pages, ExpectedPages(sampleRoot), outputFiles);
     }
 
-    private static async Task WriteIndexAsync(TestProject project, string folder, string content)
+    private static string FindSampleRoot()
     {
-        var directory = Path.Combine(project.SourcePath, folder);
-        Directory.CreateDirectory(directory);
-        await File.WriteAllTextAsync(Path.Combine(directory, "_index.revela"), content);
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "samples", "revela-website");
+            if (File.Exists(Path.Combine(candidate, "project.json")))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "Could not locate samples/revela-website above the test output directory.");
+    }
+
+    private static IReadOnlyList<string> ExpectedPages(string sampleRoot)
+    {
+        var sourceRoot = Path.Combine(sampleRoot, "source");
+        return
+        [
+            .. Directory
+                .EnumerateFiles(sourceRoot, "_index.revela", SearchOption.AllDirectories)
+                .Where(path => !ContainerPattern().IsMatch(File.ReadAllText(path)))
+                .Select(path => ExpectedPagePath(sourceRoot, path))
+                .OrderBy(path => path, StringComparer.Ordinal)
+        ];
+    }
+
+    private static string ExpectedPagePath(string sourceRoot, string indexPath)
+    {
+        var relativeDirectory = Path.GetRelativePath(
+            sourceRoot,
+            Path.GetDirectoryName(indexPath)!);
+        if (relativeDirectory == ".")
+        {
+            return "index.html";
+        }
+
+        var slug = string.Join(
+            '/',
+            relativeDirectory
+                .Split(
+                    [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                    StringSplitOptions.RemoveEmptyEntries)
+                .Select(SampleSlug));
+        return $"{slug}/index.html";
+    }
+
+    private static string SampleSlug(string segment) => UrlBuilder.ToSlug(segment);
+
+    private static bool IsIndexPage(string path) =>
+        path.Equals("index.html", StringComparison.Ordinal)
+        || path.EndsWith("/index.html", StringComparison.Ordinal);
+
+    private static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            CopyFile(
+                file,
+                Path.Combine(target, Path.GetRelativePath(source, file)));
+        }
+    }
+
+    private static void CopyFile(string source, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Copy(source, target, overwrite: true);
     }
 
     [GeneratedRegex("aria-current=\"page\"")]
     private static partial Regex AriaCurrentPattern();
+
+    [GeneratedRegex(
+        @"^\s*container\s*=\s*true\s*$",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex ContainerPattern();
+
+    private sealed record RenderedWebsite(
+        IReadOnlyDictionary<string, string> Pages,
+        IReadOnlyList<string> ExpectedPages,
+        IReadOnlySet<string> OutputFiles);
 }

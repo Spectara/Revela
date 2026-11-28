@@ -65,10 +65,10 @@ internal sealed class RenderedSiteInvalidator(
                     continue;
                 }
 
-                OutputArtifactFiles.Delete(entry);
+                OutputArtifactFiles.Delete(entry, outputPath);
             }
 
-            OutputArtifactFiles.DeleteIfEmpty(outputPath);
+            OutputArtifactFiles.DeleteIfEmpty(outputPath, outputPath);
         }));
     }
 }
@@ -107,16 +107,17 @@ internal sealed class ProcessedImagesInvalidator(
                 var imagesPath = new DirectoryInfo(Path.Combine(outputPath, ImagesDirectory));
                 if (imagesPath.Exists)
                 {
-                    OutputArtifactFiles.Delete(imagesPath);
+                    OutputArtifactFiles.Delete(imagesPath, outputPath);
                 }
 
                 OutputArtifactFiles.DeleteIfEmpty(outputPath);
             }
 
             // The state goes last: while variants remain, it must keep describing them.
-            var statePath = ImageStateStore.GetStatePath(projectEnvironment.Value.Path);
-            OutputArtifactFiles.DeleteFile(statePath);
-            OutputArtifactFiles.DeleteFile(statePath + ".tmp");
+            var projectPath = projectEnvironment.Value.Path;
+            var statePath = ImageStateStore.GetStatePath(projectPath);
+            OutputArtifactFiles.DeleteFile(statePath, projectPath);
+            OutputArtifactFiles.DeleteFile(statePath + ".tmp", projectPath);
         }));
     }
 }
@@ -166,6 +167,21 @@ internal static class OutputArtifactFiles
         }
     }
 
+    public static void DeleteFile(string path, string containingDirectory)
+    {
+        if (!PathContainment.TryValidateContainedPath(
+                containingDirectory,
+                path,
+                allowContainer: false,
+                out var safePath,
+                out var error))
+        {
+            throw new InvalidOperationException($"Unsafe output artifact path '{path}': {error}");
+        }
+
+        DeleteFile(safePath);
+    }
+
     public static OperationResult Run(Action delete)
     {
         try
@@ -173,32 +189,71 @@ internal static class OutputArtifactFiles
             delete();
             return OperationResult.Ok();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return OperationResult.Fail(exception.Message);
         }
     }
 
     /// <summary>
-    /// Deletes a file or folder; a linked folder is removed as a link, never followed.
+    /// Deletes a file or folder while validating it stays inside the configured output root.
+    /// This rejects descendant links, junctions and reparse points rather than following them.
     /// </summary>
-    public static void Delete(FileSystemInfo entry)
+    public static void Delete(FileSystemInfo entry, string outputRoot)
     {
-        if (entry is DirectoryInfo directory)
+        if (!PathContainment.TryValidateContainedPath(outputRoot, entry.FullName, allowContainer: false, out var safePath, out var error))
         {
-            directory.Delete(recursive: (directory.Attributes & FileAttributes.ReparsePoint) == 0);
+            throw new InvalidOperationException($"Unsafe output path '{entry.FullName}': {error}");
+        }
+
+        FileSystemInfo safeEntry = entry is DirectoryInfo
+            ? new DirectoryInfo(safePath)
+            : new FileInfo(safePath);
+        if (safeEntry is DirectoryInfo directory)
+        {
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                directory.Delete(recursive: false);
+                return;
+            }
+
+            foreach (var child in directory.EnumerateFileSystemInfos())
+            {
+                Delete(child, outputRoot);
+            }
+
+            directory.Delete(recursive: false);
         }
         else
         {
-            entry.Delete();
+            safeEntry.Delete();
         }
     }
 
-    public static void DeleteIfEmpty(string directory)
+    public static void DeleteIfEmpty(string directory) => DeleteIfEmpty(directory, directory);
+
+    public static void DeleteIfEmpty(string directory, string outputRoot)
     {
-        if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+        if (!PathContainment.TryValidateContainedPath(outputRoot, directory, allowContainer: true, out var safeDirectory, out var error))
         {
-            Directory.Delete(directory);
+            throw new InvalidOperationException($"Unsafe output directory '{directory}': {error}");
+        }
+
+        var info = new DirectoryInfo(safeDirectory);
+        if (!info.Exists)
+        {
+            return;
+        }
+
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            info.Delete(recursive: false);
+            return;
+        }
+
+        if (!info.EnumerateFileSystemInfos().Any())
+        {
+            info.Delete();
         }
     }
 }

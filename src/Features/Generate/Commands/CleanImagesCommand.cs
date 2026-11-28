@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Spectara.Revela.Core.Abstractions;
 using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Features.Generate.Infrastructure;
+using Spectara.Revela.Features.Generate.Services;
 using Spectara.Revela.Sdk;
 using Spectara.Revela.Sdk.Abstractions;
 using Spectara.Revela.Sdk.Configuration;
@@ -64,6 +65,11 @@ internal sealed partial class CleanImagesCommand(
             return OperationResult.Ok();
         }
 
+        if (!TryValidateImagesPath(out unsafeReason))
+        {
+            return OperationResult.Fail(unsafeReason);
+        }
+
         var activeFormats = generateConfig.CurrentValue.Images.GetActiveFormats();
         if (activeFormats.Count == 0)
         {
@@ -107,6 +113,22 @@ internal sealed partial class CleanImagesCommand(
             projectEnvironment.Value.Path,
             pathResolver.SourcePath,
             out unsafeReason))
+        {
+            return true;
+        }
+
+        LogUnsafeOutputPath(logger, unsafeReason);
+        return false;
+    }
+
+    private bool TryValidateImagesPath([NotNullWhen(false)] out string? unsafeReason)
+    {
+        if (PathContainment.TryValidateContainedPath(
+                pathResolver.OutputPath,
+                ImagesPath,
+                allowContainer: false,
+                out _,
+                out unsafeReason))
         {
             return true;
         }
@@ -160,6 +182,12 @@ internal sealed partial class CleanImagesCommand(
         {
             AnsiConsole.MarkupLine("[dim]No images directory found - nothing to clean[/]");
             return 0;
+        }
+
+        if (!TryValidateImagesPath(out unsafeReason))
+        {
+            AnsiConsole.MarkupLine($"{OutputMarkers.Error} {Markup.Escape(unsafeReason)}");
+            return 1;
         }
 
         // Get current configuration
@@ -325,7 +353,14 @@ internal sealed partial class CleanImagesCommand(
             yield break;
         }
 
-        foreach (var dir in Directory.EnumerateDirectories(imagesPath, "*", SearchOption.AllDirectories))
+        foreach (var dir in Directory.EnumerateDirectories(
+                     imagesPath,
+                     "*",
+                     new EnumerationOptions
+                     {
+                         RecurseSubdirectories = true,
+                         AttributesToSkip = FileAttributes.ReparsePoint
+                     }))
         {
             // A leaf directory contains image variant files (e.g., 640.jpg)
             // and has no subdirectories containing variants themselves
@@ -408,12 +443,12 @@ internal sealed partial class CleanImagesCommand(
 
             try
             {
-                Directory.Delete(folder.Path, recursive: true);
+                OutputArtifactFiles.Delete(new DirectoryInfo(folder.Path), pathResolver.OutputPath);
                 deletedFiles += folder.FileCount;
                 deletedSize += folder.Size;
                 LogFolderDeleted(logger, folder.Path);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 LogDeleteFailed(logger, folder.Path, ex);
                 errors++;
@@ -436,12 +471,12 @@ internal sealed partial class CleanImagesCommand(
                     affectedDirectories.Add(directory);
                 }
 
-                File.Delete(file.Path);
+                OutputArtifactFiles.Delete(new FileInfo(file.Path), pathResolver.OutputPath);
                 deletedFiles++;
                 deletedSize += file.Size;
                 LogFileDeleted(logger, file.Path);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 LogDeleteFailed(logger, file.Path, ex);
                 errors++;
@@ -458,11 +493,11 @@ internal sealed partial class CleanImagesCommand(
             {
                 try
                 {
-                    Directory.Delete(dir);
+                    OutputArtifactFiles.DeleteIfEmpty(dir, pathResolver.OutputPath);
                     emptyDirsDeleted++;
                     LogEmptyFolderDeleted(logger, dir);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     LogDeleteFailed(logger, dir, ex);
                 }
@@ -495,7 +530,14 @@ internal sealed partial class CleanImagesCommand(
 
     private static (int fileCount, long totalSize) GetDirectoryStats(string path)
     {
-        var files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
+        var files = Directory.GetFiles(
+            path,
+            "*",
+            new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            });
         var totalSize = files.Sum(f => new FileInfo(f).Length);
         return (files.Length, totalSize);
     }

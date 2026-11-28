@@ -336,6 +336,10 @@ internal sealed partial class ContentService(
                         });
                     }
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     // Log but don't fail - image may be corrupt or unsupported format
