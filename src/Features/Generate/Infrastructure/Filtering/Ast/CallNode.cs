@@ -14,8 +14,5 @@ internal sealed class CallNode : FilterNode
     /// Gets the function arguments.
     /// </summary>
     public required IReadOnlyList<FilterNode> Arguments { get; init; }
-
-    /// <inheritdoc />
-    public override TResult Accept<TResult>(IFilterNodeVisitor<TResult> visitor) => visitor.Visit(this);
 }
 

@@ -18,8 +18,5 @@ internal sealed class PropertyNode : FilterNode
     /// Gets the full property path as a dot-separated string.
     /// </summary>
     public string FullPath => string.Join(".", Path);
-
-    /// <inheritdoc />
-    public override TResult Accept<TResult>(IFilterNodeVisitor<TResult> visitor) => visitor.Visit(this);
 }
 
