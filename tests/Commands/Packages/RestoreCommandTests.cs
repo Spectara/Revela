@@ -111,6 +111,30 @@ public sealed class RestoreCommandTests
     }
 
     [TestMethod]
+    [DataRow("https://packages.example/Fixture.nupkg?token=SYNTHETIC_RESTORE_SECRET")]
+    [DataRow("file:///C:/packages/Fixture.nupkg")]
+    [DataRow("./packages/Fixture.nupkg")]
+    [DataRow(@"C:\packages\Fixture.nupkg")]
+    public async Task Check_DependencyKeyIsNotPackageId_RejectsWithoutResolvingSources(string packageReference)
+    {
+        using var project = TestProject.CreateMinimal();
+        var sourceManager = Substitute.For<INuGetSourceManager>();
+
+        var (exitCode, output) = await InvokeAsync(
+            project,
+            Scanner(packages: [(packageReference, "1.0.0")]),
+            EmptyRegistry(),
+            ["--check"],
+            sourceManager: sourceManager);
+
+        Assert.AreEqual(1, exitCode);
+        Assert.Contains("accepts package IDs only", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("SYNTHETIC_RESTORE_SECRET", output, StringComparison.Ordinal);
+        _ = await sourceManager.DidNotReceive().LoadSourcesAsync(Arg.Any<CancellationToken>());
+        Assert.IsEmpty(sourceManager.ReceivedCalls());
+    }
+
+    [TestMethod]
     [DataRow("Spectara.Revela.Plugins.Source.Calendar", 0)]
     [DataRow("spectara.revela.plugins.source.calendar", 0)]
     [DataRow("Spectara.Revela.Plugins.Calendar", 1)]
@@ -268,7 +292,8 @@ public sealed class RestoreCommandTests
             NullLogger<NuGetSourceManager>.Instance,
             host.Services.GetRequiredService<IOptionsMonitor<DependenciesConfig>>(),
             Options.Create(new ProjectEnvironment { Path = project.RootPath }),
-            globalConfig));
+            globalConfig,
+            configuration));
         using var scannerProvider = CreateScannerProvider(configuration);
 
         try

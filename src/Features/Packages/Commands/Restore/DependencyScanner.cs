@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Sdk.Configuration;
 
 namespace Spectara.Revela.Features.Packages.Commands.Restore;
@@ -59,7 +60,11 @@ internal sealed partial class DependencyScanner(
 
         foreach (var dependency in dependencies)
         {
-            LogPackageFound(dependency.PackageId, dependency.Version);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var packageId = UrlRedaction.Redact(dependency.PackageId) ?? dependency.PackageId;
+                LogPackageFound(packageId, dependency.Version);
+            }
         }
 
         LogDependenciesFound(dependencies.Count);

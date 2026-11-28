@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 using Spectara.Revela.Core.Abstractions;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Services;
@@ -37,7 +39,28 @@ internal static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromMinutes(10); // ZIP downloads can be large
             client.DefaultRequestHeaders.Add("User-Agent", "Revela-PluginManager/1.0");
         })
-        .AddStandardResilienceHandler();
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false
+        })
+        .AddResilienceHandler("package-download-retry", builder =>
+        {
+            builder.AddRetry(new HttpRetryStrategyOptions
+            {
+                MaxRetryAttempts = 3,
+                BackoffType = DelayBackoffType.Exponential,
+                UseJitter = true,
+                Delay = TimeSpan.FromSeconds(2),
+                ShouldHandle = new PredicateBuilder<HttpResponseMessage>()
+                    .Handle<HttpRequestException>()
+                    .Handle<TaskCanceledException>()
+                    .HandleResult(response => (int)response.StatusCode >= 500
+                        || response.StatusCode is System.Net.HttpStatusCode.RequestTimeout
+                            or System.Net.HttpStatusCode.TooManyRequests)
+            });
+            builder.AddTimeout(TimeSpan.FromMinutes(10));
+        });
 
         // The installer behind PackageInstallService (its presence enables plugin/theme install)
         services.AddTransient<IPackageInstaller>(sp => sp.GetRequiredService<PackageManager>());

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 using NuGet.Versioning;
@@ -30,7 +31,7 @@ internal static class TestPackageFactory
         package.Files.Add(new PhysicalPackageFile
         {
             SourcePath = libraryPath,
-            TargetPath = $"lib/net10.0/{id}.dll"
+            TargetPath = $"lib/net11.0/{id}.dll"
         });
 
         var packagePath = Path.Combine(directory, $"{id}.{version}.nupkg");
@@ -46,7 +47,11 @@ internal static class TestPackageFactory
     /// <summary>
     /// Creates a hand-crafted package whose nuspec ID bypasses <see cref="PackageBuilder"/> validation.
     /// </summary>
-    public static string CreateRawPackage(string packagePath, string nuspecId, string version = "1.0.0")
+    public static string CreateRawPackage(
+        string packagePath,
+        string nuspecId,
+        string version = "1.0.0",
+        string[]? frameworks = null)
     {
         using var archive = ZipFile.Open(packagePath, ZipArchiveMode.Create);
 
@@ -67,10 +72,11 @@ internal static class TestPackageFactory
                 """);
         }
 
-        var library = archive.CreateEntry("lib/net10.0/Payload.dll");
-        using (var stream = library.Open())
+        foreach (var framework in frameworks ?? ["net11.0"])
         {
-            stream.Write([1, 2, 3, 4]);
+            var library = archive.CreateEntry($"lib/{framework}/Payload.dll", CompressionLevel.NoCompression);
+            using var stream = library.Open();
+            stream.Write(Encoding.UTF8.GetBytes($"payload-for-{framework}"));
         }
 
         return packagePath;

@@ -45,7 +45,7 @@ public sealed class PackageManagerSecurityTests
 
         var installed = await manager.InstallAsync(packageId, PackageIds.PluginPackageType);
 
-        Assert.AreEqual(PackageInstallStatus.Failed, installed.Status);
+        Assert.IsTrue(installed is PackageInstallFailed);
         _ = await sourceManager.DidNotReceive().LoadSourcesAsync(Arg.Any<CancellationToken>());
         Assert.IsTrue(logger.Entries.Any(e => e.Message.Contains("Invalid package ID", StringComparison.Ordinal)));
     }
@@ -61,9 +61,60 @@ public sealed class PackageManagerSecurityTests
 
         var installed = await manager.InstallAsync("http://packages.test/Spectara.Revela.Plugins.Fixture.1.0.0.nupkg", PackageIds.PluginPackageType);
 
-        Assert.AreEqual(PackageInstallStatus.Failed, installed.Status);
+        Assert.IsTrue(installed is PackageInstallFailed);
         Assert.IsEmpty(handler.RecordedRequests);
         Assert.IsTrue(logger.Entries.Any(e => e.Message.Contains("insecure package source", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task InstallAsync_CompressedDownloadExceedsLimit_FailsWithoutWriting()
+    {
+        using var handler = new MockHttpMessageHandler();
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([])
+        };
+        response.Content.Headers.ContentLength = PackageSizeLimits.Default.MaxCompressedBytes + 1;
+        handler.AddPatternResponse(_ => true, response);
+        using var httpClient = new HttpClient(handler);
+        var tempFile = Path.Combine(root, "oversized-download.tmp");
+        var (manager, _, _) = CreateManager(httpClient, tempFileFactory: () =>
+        {
+            File.WriteAllBytes(tempFile, []);
+            return tempFile;
+        });
+
+        var installed = await manager.InstallAsync(
+            "https://packages.test/Fixture.nupkg?sig=SYNTHETIC_DOWNLOAD_SECRET",
+            PackageIds.PluginPackageType);
+
+        Assert.IsTrue(installed is PackageInstallFailed);
+        Assert.HasCount(1, handler.RecordedRequests);
+        Assert.IsFalse(File.Exists(tempFile));
+    }
+
+    [TestMethod]
+    public async Task InstallAsync_PackageRedirectsToPrivateLiteral_IsRejected()
+    {
+        using var handler = new MockHttpMessageHandler();
+        using var response = new HttpResponseMessage(HttpStatusCode.Found);
+        response.Headers.Location = new Uri("https://127.0.0.1/package.nupkg");
+        handler.AddPatternResponse(_ => true, response);
+        using var httpClient = new HttpClient(handler);
+        var (manager, logger, _) = CreateManager(httpClient);
+
+        var installed = await manager.InstallAsync(
+            "https://packages.test/Fixture.nupkg",
+            PackageIds.PluginPackageType);
+
+        Assert.IsTrue(installed is PackageInstallFailed);
+        Assert.IsNotEmpty(handler.RecordedRequests);
+        Assert.IsTrue(handler.RecordedRequests.All(request =>
+            request.RequestUri?.Host.Equals("packages.test", StringComparison.OrdinalIgnoreCase) == true));
+        Assert.IsFalse(handler.RecordedRequests.Any(request =>
+            request.RequestUri?.Host.Equals("127.0.0.1", StringComparison.Ordinal) == true));
+        Assert.IsFalse(logger.Entries.Any(entry =>
+            entry.Message.Contains("127.0.0.1", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -78,7 +129,7 @@ public sealed class PackageManagerSecurityTests
 
         var installed = await manager.InstallAsync(FixtureId, PackageIds.PluginPackageType, source: source);
 
-        Assert.AreEqual(PackageInstallStatus.Failed, installed.Status);
+        Assert.IsTrue(installed is PackageInstallFailed);
         Assert.IsTrue(logger.Entries.Any(e => e.Message.Contains("insecure package source", StringComparison.Ordinal)));
         Assert.IsFalse(logger.Entries.Any(e => e.Exception is not null));
     }
@@ -93,7 +144,7 @@ public sealed class PackageManagerSecurityTests
 
         var installed = await manager.InstallAsync(FixtureId, PackageIds.PluginPackageType);
 
-        Assert.AreEqual(PackageInstallStatus.Failed, installed.Status);
+        Assert.IsTrue(installed is PackageInstallFailed);
         Assert.IsTrue(logger.Entries.Any(e => e.Message.Contains("insecure package source", StringComparison.Ordinal)));
         Assert.IsFalse(logger.Entries.Any(e => e.Message.Contains("'corp' failed", StringComparison.Ordinal)));
     }
@@ -119,8 +170,8 @@ public sealed class PackageManagerSecurityTests
 
         var result = await manager.ExtractFromNuGetAsync(FixtureId, requested, PackageIds.PluginPackageType, repository, Path.Combine(root, "plugins"), CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.Installed, result.Status);
-        var package = result.Package!;
+        Assert.IsTrue(result is PackageInstalled);
+        var package = ((PackageInstalled)result.Value!).Package;
         Assert.AreEqual(expected, package.Version);
         Assert.AreEqual(FixtureId, package.Id);
         Assert.AreEqual("RevelaPlugin", package.PackageTypes.Single());
@@ -140,7 +191,7 @@ public sealed class PackageManagerSecurityTests
 
         var result = await manager.ExtractFromNuGetAsync(FixtureId, requested, PackageIds.PluginPackageType, repository, targetDir, CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.Failed, result.Status);
+        Assert.IsTrue(result is PackageInstallFailed);
         Assert.IsFalse(Directory.Exists(targetDir));
         Assert.IsTrue(logger.Entries.Any(e =>
             e.Level == LogLevel.Error && e.Exception is null &&
@@ -150,7 +201,8 @@ public sealed class PackageManagerSecurityTests
 
     private static (PackageManager Manager, RecordingLogger<PackageManager> Logger, INuGetSourceManager SourceManager) CreateManager(
         HttpClient httpClient,
-        IBuildInfo? buildInfo = null)
+        IBuildInfo? buildInfo = null,
+        Func<string>? tempFileFactory = null)
     {
         var logger = new RecordingLogger<PackageManager>();
         var sourceManager = Substitute.For<INuGetSourceManager>();
@@ -161,12 +213,20 @@ public sealed class PackageManagerSecurityTests
             buildInfo.Version.Returns("0.0.1-beta.21");
         }
 
-        var manager = new PackageManager(
-            httpClient,
-            new NupkgExtractor(NullLogger<NupkgExtractor>.Instance),
-            logger,
-            sourceManager,
-            buildInfo);
+        var manager = tempFileFactory is null
+            ? new PackageManager(
+                httpClient,
+                new NupkgExtractor(NullLogger<NupkgExtractor>.Instance),
+                logger,
+                sourceManager,
+                buildInfo)
+            : new PackageManager(
+                httpClient,
+                new NupkgExtractor(NullLogger<NupkgExtractor>.Instance),
+                logger,
+                sourceManager,
+                buildInfo,
+                tempFileFactory);
         return (manager, logger, sourceManager);
     }
 

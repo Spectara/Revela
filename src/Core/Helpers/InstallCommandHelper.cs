@@ -63,38 +63,37 @@ public static class InstallCommandHelper
     /// <returns>The exit code (0 on success).</returns>
     public static int ReportInstall(PackageInstallResult result, string packageId, string kind, string nextStep)
     {
-        ArgumentNullException.ThrowIfNull(result);
-
-        var id = Markup.Escape(result.Package?.Id ?? packageId);
         var label = char.ToUpperInvariant(kind[0]) + kind[1..];
-        switch (result.Status)
+        var other = kind == "theme" ? "plugin" : "theme";
+        (int ExitCode, string[] Lines) report = result switch
         {
-            case PackageInstallStatus.Installed:
-                AnsiConsole.MarkupLine($"{OutputMarkers.Success} {label} [cyan]{id}[/] [dim]{Markup.Escape(result.Package!.Version)}[/] installed successfully.");
-                AnsiConsole.MarkupLine(nextStep);
-                return 0;
+            PackageInstalled { Package: var package } =>
+                (0, [
+                    $"{OutputMarkers.Success} {label} [cyan]{Markup.Escape(package.Id)}[/] [dim]{Markup.Escape(package.Version)}[/] installed successfully.",
+                    nextStep
+                ]),
+            PackageWrongPackageType { Package: var package } =>
+                (1, [
+                    $"{OutputMarkers.Error} Package [cyan]{Markup.Escape(package.Id)}[/] is not a {kind} (package types: {Markup.Escape(package.PackageTypes.Count == 0 ? "none" : string.Join(", ", package.PackageTypes))}).",
+                    $"  Use [cyan]revela {other} install[/] for {other}s."
+                ]),
+            PackageDeclarationFailed { Package: var package, Error: var error } =>
+                (1, [
+                    $"{OutputMarkers.Error} {label} [cyan]{Markup.Escape(package.Id)}[/] [dim]{Markup.Escape(package.Version)}[/] was installed, but declaring it in dependencies.packages failed:",
+                    $"  {Markup.Escape(UrlRedaction.RedactText(error))}",
+                    "  The installed files were kept; fix the configuration file and install again."
+                ]),
+            PackageInstallerUnavailable =>
+                (1, [$"{OutputMarkers.Error} Installing packages is not available in this edition."]),
+            PackageInstallFailed or null =>
+                (1, [$"{OutputMarkers.Error} Failed to install {kind} [cyan]{Markup.Escape(UrlRedaction.Redact(packageId))}[/]."]),
+        };
 
-            case PackageInstallStatus.WrongPackageType:
-                var types = result.Package!.PackageTypes.Count == 0 ? "none" : string.Join(", ", result.Package.PackageTypes);
-                var other = kind == "theme" ? "plugin" : "theme";
-                AnsiConsole.MarkupLine($"{OutputMarkers.Error} Package [cyan]{id}[/] is not a {kind} (package types: {Markup.Escape(types)}).");
-                AnsiConsole.MarkupLine($"  Use [cyan]revela {other} install[/] for {other}s.");
-                return 1;
-
-            case PackageInstallStatus.DeclarationFailed:
-                AnsiConsole.MarkupLine($"{OutputMarkers.Error} {label} [cyan]{id}[/] [dim]{Markup.Escape(result.Package!.Version)}[/] was installed, but declaring it in dependencies.packages failed:");
-                AnsiConsole.MarkupLine($"  {Markup.Escape(result.Error ?? "unknown error")}");
-                AnsiConsole.MarkupLine("  The installed files were kept; fix the configuration file and install again.");
-                return 1;
-
-            case PackageInstallStatus.InstallerUnavailable:
-                AnsiConsole.MarkupLine($"{OutputMarkers.Error} Installing packages is not available in this edition.");
-                return 1;
-
-            case PackageInstallStatus.Failed:
-            default:
-                AnsiConsole.MarkupLine($"{OutputMarkers.Error} Failed to install {kind} [cyan]{id}[/].");
-                return 1;
+        foreach (var line in report.Lines)
+        {
+            AnsiConsole.MarkupLine(line);
         }
+
+        return report.ExitCode;
     }
 }

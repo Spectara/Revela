@@ -96,12 +96,12 @@ internal sealed partial class ThemeService(
         var packageId = PackageIds.FromThemeName(name);
         LogInstalling(logger, packageId);
         var result = await packageInstallService.InstallAsync(packageId, PackageIds.ThemePackageType, version, source, cancellationToken);
-        if (result.Status == PackageInstallStatus.InstallerUnavailable)
+        if (result.Value is PackageInstallerUnavailable)
         {
             LogPackageInstallerNotAvailable(logger);
         }
 
-        return result.Status == PackageInstallStatus.Installed ? result.Package : null;
+        return result.Value is PackageInstalled installed ? installed.Package : null;
     }
 
     /// <inheritdoc />

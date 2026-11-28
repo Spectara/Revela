@@ -296,7 +296,7 @@ internal sealed partial class Wizard(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = await installService.InstallAsync(packageId, packageType, cancellationToken: cancellationToken);
-            if (result.Status == PackageInstallStatus.Installed)
+            if (result.Value is PackageInstalled)
             {
                 installed.Add(packageId);
             }

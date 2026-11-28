@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Sdk;
 using Spectre.Console;
@@ -51,7 +52,7 @@ internal sealed partial class ListCommand(
 
                 table.AddRow(
                     $"[cyan]{Markup.Escape(source.Name)}[/]",
-                    $"[dim]{Markup.Escape(source.Url)}[/]",
+                    $"[dim]{Markup.Escape(UrlRedaction.Redact(source.Url))}[/]",
                     typeStyle);
             }
 
@@ -61,7 +62,7 @@ internal sealed partial class ListCommand(
             {
                 table.AddRow(
                     $"[cyan]{Markup.Escape(feed.Name)}[/]",
-                    $"[dim]{Markup.Escape(feed.Url)}[/]",
+                    $"[dim]{Markup.Escape(UrlRedaction.Redact(feed.Url))}[/]",
                     "[yellow]project.json[/]");
             }
 
@@ -92,8 +93,10 @@ internal sealed partial class ListCommand(
         }
         catch (Exception ex)
         {
-            LogListFailed(logger, ex);
-            ErrorPanels.ShowException(ex, "Failed to list feeds.");
+            LogListFailed(logger, ex.GetType().Name);
+            ErrorPanels.ShowError(
+                "Failed to list feeds.",
+                Markup.Escape(UrlRedaction.RedactText(ex.Message)));
             return 1;
         }
     }
@@ -101,6 +104,6 @@ internal sealed partial class ListCommand(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Listing NuGet feeds")]
     private static partial void LogListingFeeds(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to list feeds")]
-    private static partial void LogListFailed(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to list feeds ({ErrorType})")]
+    private static partial void LogListFailed(ILogger logger, string errorType);
 }

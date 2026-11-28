@@ -1,7 +1,9 @@
 using System.CommandLine;
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using NuGet.Packaging;
 using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Models;
@@ -52,6 +54,7 @@ internal sealed partial class RefreshCommand(
 
             var sources = await nugetSourceManager.GetAllSourcesWithLocationAsync(cancellationToken);
             var packages = new List<PackageIndexEntry>();
+            var failedSources = new List<string>();
 
             await AnsiConsole.Progress()
                 .AutoClear(false)
@@ -76,13 +79,26 @@ internal sealed partial class RefreshCommand(
                         }
                         catch (Exception ex)
                         {
-                            LogScanFailed(logger, source.Name, ex);
-                            // Continue with other sources
+                            if (ex is OperationCanceledException)
+                            {
+                                throw;
+                            }
+
+                            LogScanFailed(logger, source.Name, ex.GetType().Name);
+                            failedSources.Add(source.Name);
                         }
 
                         task.Increment(1);
                     }
                 });
+
+            if (failedSources.Count > 0)
+            {
+                AnsiConsole.WriteLine();
+                AnsiConsole.MarkupLine(
+                    $"{OutputMarkers.Error} Package refresh failed; the previous complete index was preserved. Failed source(s): [cyan]{Markup.Escape(string.Join(", ", failedSources))}[/].");
+                return 1;
+            }
 
             // Remove duplicates (same package from multiple sources - keep first = highest priority)
             var uniquePackages = packages
@@ -106,10 +122,17 @@ internal sealed partial class RefreshCommand(
 
             return 0;
         }
+        catch (OperationCanceledException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
         catch (Exception ex)
         {
-            LogRefreshFailed(logger, ex);
-            ErrorPanels.ShowException(ex, "Failed to refresh package index.");
+            LogRefreshFailed(logger, ex.GetType().Name);
+            ErrorPanels.ShowError(
+                "Failed to refresh package index.",
+                Markup.Escape(UrlRedaction.RedactText(ex.Message)));
             return 1;
         }
     }
@@ -126,61 +149,67 @@ internal sealed partial class RefreshCommand(
         if (location is "local" or "bundled")
         {
             // Local folder - scan .nupkg files directly
-            if (Directory.Exists(source.Url))
+            if (!Directory.Exists(source.Url))
             {
-                foreach (var nupkgPath in Directory.GetFiles(source.Url, "*.nupkg"))
+                throw new DirectoryNotFoundException($"Package source folder '{source.Url}' does not exist.");
+            }
+
+            foreach (var nupkgPath in Directory.GetFiles(source.Url, "*.nupkg"))
+            {
+                try
                 {
-                    try
+                    var archive = await ZipFile.OpenReadAsync(nupkgPath, cancellationToken);
+                    await using (archive)
                     {
-                        var archive = await ZipFile.OpenReadAsync(nupkgPath, cancellationToken);
-                        await using (archive)
+                        var nuspecEntry = archive.Entries.FirstOrDefault(e =>
+                            e.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+
+                        if (nuspecEntry is not null)
                         {
-                            var nuspecEntry = archive.Entries.FirstOrDefault(e =>
-                                e.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-
-                            if (nuspecEntry is not null)
+                            var stream = await nuspecEntry.OpenAsync(cancellationToken);
+                            await using (stream)
                             {
-                                var stream = await nuspecEntry.OpenAsync(cancellationToken);
-                                await using (stream)
+                                var reader = new NuspecReader(stream);
+
+                                // Explicitly configured local/bundled folders are trusted by prefix only
+                                var packageId = reader.GetId();
+                                if (!PackageTrustPolicy.IsOfficialPackageId(packageId))
                                 {
-                                    var reader = new NuspecReader(stream);
-
-                                    // Explicitly configured local/bundled folders are trusted by prefix only
-                                    var packageId = reader.GetId();
-                                    if (!PackageTrustPolicy.IsOfficialPackageId(packageId))
-                                    {
-                                        LogIgnoredForeignPackage(logger, packageId, source.Name);
-                                        continue;
-                                    }
-
-                                    // Read real PackageTypes from .nuspec
-                                    var packageTypes = reader.GetPackageTypes()
-                                        .Select(pt => pt.Name)
-                                        .ToList();
-
-                                    // Fallback to inference if no types defined
-                                    if (packageTypes.Count == 0)
-                                    {
-                                        packageTypes = [.. PackageIds.InferPackageTypes(packageId)];
-                                    }
-
-                                    packages.Add(new PackageIndexEntry
-                                    {
-                                        Id = reader.GetId(),
-                                        Version = reader.GetVersion().ToNormalizedString(),
-                                        Description = reader.GetDescription() ?? "",
-                                        Authors = reader.GetAuthors(),
-                                        Source = source.Name,
-                                        Types = packageTypes
-                                    });
+                                    LogIgnoredForeignPackage(logger, packageId, source.Name);
+                                    continue;
                                 }
+
+                                // Read real PackageTypes from .nuspec
+                                var packageTypes = reader.GetPackageTypes()
+                                    .Select(pt => pt.Name)
+                                    .ToList();
+
+                                // Fallback to inference if no types defined
+                                if (packageTypes.Count == 0)
+                                {
+                                    packageTypes = [.. PackageIds.InferPackageTypes(packageId)];
+                                }
+
+                                packages.Add(new PackageIndexEntry
+                                {
+                                    Id = reader.GetId(),
+                                    Version = reader.GetVersion().ToNormalizedString(),
+                                    Description = reader.GetDescription() ?? "",
+                                    Authors = reader.GetAuthors(),
+                                    Source = source.Name,
+                                    Types = packageTypes
+                                });
                             }
                         }
                     }
-                    catch
-                    {
-                        // Skip invalid .nupkg files
-                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Skip invalid .nupkg files
                 }
             }
         }
@@ -189,16 +218,20 @@ internal sealed partial class RefreshCommand(
             if (!PackageTrustPolicy.IsAllowedSource(source.Url))
             {
                 LogInsecureSourceSkipped(logger, source.Name, UrlRedaction.Redact(source.Url));
-                return packages;
+                throw new InvalidOperationException($"Package source '{source.Name}' is not a safe transport destination.");
             }
 
-            // Remote NuGet feed - use Search API directly via HTTP
-            // This gives us access to packageTypes (SearchQueryService/3.5.0)
-            // See: https://learn.microsoft.com/en-us/nuget/api/search-query-service-resource
+            if (!Uri.TryCreate(source.Url, UriKind.Absolute, out var serviceIndexUrl)
+                || serviceIndexUrl.UserInfo.Length > 0)
+            {
+                throw new InvalidOperationException($"Package source '{source.Name}' is not an absolute NuGet service index.");
+            }
 
             // Step 1: Get service index to find search endpoint
-            var serviceIndex = await httpClient.GetFromJsonAsync(
-                source.Url,
+            var serviceIndex = await GetJsonWithRedirectsAsync(
+                httpClient,
+                serviceIndexUrl,
+                serviceIndexUrl,
                 NuGetSearchJsonContext.Default.NuGetServiceIndex,
                 cancellationToken);
 
@@ -206,62 +239,144 @@ internal sealed partial class RefreshCommand(
                 .FirstOrDefault(r => r.Type?.StartsWith("SearchQueryService", StringComparison.Ordinal) == true)
                 ?.Id;
 
-            if (!string.IsNullOrEmpty(searchEndpoint))
+            if (string.IsNullOrEmpty(searchEndpoint)
+                || !Uri.TryCreate(serviceIndexUrl, searchEndpoint, out var searchUri)
+                || !IsTrustedFeedDestination(serviceIndexUrl, searchUri))
             {
-                // Step 2: Search for Revela packages
-                var searchUrl = $"{searchEndpoint.TrimEnd('/')}?q=Spectara.Revela&skip=0&take=100&prerelease=false&semVerLevel=2.0.0";
+                throw new InvalidOperationException($"Package source '{source.Name}' did not provide a trusted search endpoint.");
+            }
 
-                var response = await httpClient.GetFromJsonAsync(
-                    searchUrl,
-                    NuGetSearchJsonContext.Default.NuGetSearchResponse,
-                    cancellationToken);
+            // Step 2: Search for Revela packages
+            var searchUrl = new Uri($"{searchUri.AbsoluteUri.TrimEnd('/')}?q=Spectara.Revela&skip=0&take=100&prerelease=false&semVerLevel=2.0.0");
+            var response = await GetJsonWithRedirectsAsync(
+                httpClient,
+                searchUrl,
+                serviceIndexUrl,
+                NuGetSearchJsonContext.Default.NuGetSearchResponse,
+                cancellationToken);
 
-                if (response?.Data is not null)
+            if (response?.Data is not null)
+            {
+                foreach (var result in response.Data)
                 {
-                    foreach (var result in response.Data)
+                    // Full-text search matches foreign IDs too; only the reserved,
+                    // nuget.org-verified Spectara.Revela.* namespace is indexed.
+                    if (!PackageTrustPolicy.IsOfficialPackageId(result.Id))
                     {
-                        // Full-text search matches foreign IDs too; only the reserved,
-                        // nuget.org-verified Spectara.Revela.* namespace is indexed.
-                        if (!PackageTrustPolicy.IsOfficialPackageId(result.Id))
-                        {
-                            LogIgnoredForeignPackage(logger, result.Id ?? "", source.Name);
-                            continue;
-                        }
-
-                        if (!result.Verified)
-                        {
-                            LogIgnoredUnverifiedPackage(logger, result.Id!, source.Name);
-                            continue;
-                        }
-
-                        // Extract packageTypes from response
-                        var packageTypes = result.PackageTypes?
-                            .Where(pt => !string.IsNullOrEmpty(pt.Name))
-                            .Select(pt => pt.Name!)
-                            .ToList() ?? [];
-
-                        // Fallback to inference if no types in response
-                        if (packageTypes.Count == 0)
-                        {
-                            packageTypes = [.. PackageIds.InferPackageTypes(result.Id ?? "")];
-                        }
-
-                        packages.Add(new PackageIndexEntry
-                        {
-                            Id = result.Id ?? "",
-                            Version = result.Version ?? "",
-                            Description = result.Description ?? "",
-                            Authors = result.Authors ?? "",
-                            Source = source.Name,
-                            Types = packageTypes
-                        });
+                        LogIgnoredForeignPackage(logger, result.Id ?? "", source.Name);
+                        continue;
                     }
+
+                    if (!result.Verified)
+                    {
+                        LogIgnoredUnverifiedPackage(logger, result.Id!, source.Name);
+                        continue;
+                    }
+
+                    // Extract packageTypes from response
+                    var packageTypes = result.PackageTypes?
+                        .Where(pt => !string.IsNullOrEmpty(pt.Name))
+                        .Select(pt => pt.Name!)
+                        .ToList() ?? [];
+
+                    // Fallback to inference if no types in response
+                    if (packageTypes.Count == 0)
+                    {
+                        packageTypes = [.. PackageIds.InferPackageTypes(result.Id ?? "")];
+                    }
+
+                    packages.Add(new PackageIndexEntry
+                    {
+                        Id = result.Id ?? "",
+                        Version = result.Version ?? "",
+                        Description = result.Description ?? "",
+                        Authors = result.Authors ?? "",
+                        Source = source.Name,
+                        Types = packageTypes
+                    });
                 }
+            }
+            else
+            {
+                throw new InvalidDataException($"Package source '{source.Name}' returned an invalid search response.");
             }
         }
 
         return packages;
     }
+
+    private static async Task<T?> GetJsonWithRedirectsAsync<T>(
+        HttpClient httpClient,
+        Uri requestUri,
+        Uri trustedFeed,
+        JsonTypeInfo<T> jsonTypeInfo,
+        CancellationToken cancellationToken)
+    {
+        var current = requestUri;
+        for (var redirect = 0; redirect <= 5; redirect++)
+        {
+            if (!IsTrustedFeedDestination(trustedFeed, current))
+            {
+                throw new HttpRequestException($"Refusing an untrusted NuGet request destination: {UrlRedaction.Redact(current.AbsoluteUri)}");
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            if (response.StatusCode is HttpStatusCode.MovedPermanently
+                or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther
+                or HttpStatusCode.TemporaryRedirect
+                or HttpStatusCode.PermanentRedirect)
+            {
+                var location = response.Headers.Location;
+                if (location is null
+                    || !Uri.TryCreate(current, location, out var redirected)
+                    || redirected.UserInfo.Length > 0
+                    || !IsTrustedFeedDestination(trustedFeed, redirected))
+                {
+                    throw new HttpRequestException($"Refusing an untrusted NuGet redirect from {UrlRedaction.Redact(current.AbsoluteUri)}");
+                }
+
+                current = redirected;
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            return await JsonSerializer.DeserializeAsync(stream, jsonTypeInfo, cancellationToken);
+        }
+
+        throw new HttpRequestException("NuGet search redirect limit exceeded.");
+    }
+
+    internal static bool IsTrustedFeedDestination(Uri feed, Uri destination)
+    {
+        if (!PackageTrustPolicy.IsAllowedSource(destination)
+            || destination.UserInfo.Length > 0
+            || (!feed.IdnHost.Equals(destination.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && !IsNuGetOrgDestination(feed, destination)))
+        {
+            return false;
+        }
+
+        return feed.Scheme.Equals(destination.Scheme, StringComparison.OrdinalIgnoreCase)
+            && feed.Port == destination.Port
+            && (destination.Scheme != Uri.UriSchemeHttp || destination.IsLoopback);
+    }
+
+    private static bool IsNuGetOrgDestination(Uri feed, Uri destination) =>
+        IsNuGetOrgHost(feed.IdnHost)
+        && IsNuGetOrgHost(destination.IdnHost)
+        && feed.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.Ordinal)
+        && destination.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.Ordinal);
+
+    private static bool IsNuGetOrgHost(string host) =>
+        host.Equals("nuget.org", StringComparison.OrdinalIgnoreCase)
+        || host.EndsWith(".nuget.org", StringComparison.OrdinalIgnoreCase);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Refreshing package index")]
     private static partial void LogRefreshingIndex(ILogger logger);
@@ -269,11 +384,11 @@ internal sealed partial class RefreshCommand(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Scanned source {SourceName}: {PackageCount} packages")]
     private static partial void LogScannedSource(ILogger logger, string sourceName, int packageCount);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to scan source {SourceName}")]
-    private static partial void LogScanFailed(ILogger logger, string sourceName, Exception exception);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to scan source {SourceName} ({ErrorType})")]
+    private static partial void LogScanFailed(ILogger logger, string sourceName, string errorType);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to refresh package index")]
-    private static partial void LogRefreshFailed(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to refresh package index ({ErrorType})")]
+    private static partial void LogRefreshFailed(ILogger logger, string errorType);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignoring package {PackageId} from source {SourceName}: not an official Spectara.Revela.* package")]
     private static partial void LogIgnoredForeignPackage(ILogger logger, string packageId, string sourceName);

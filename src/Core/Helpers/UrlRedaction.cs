@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 namespace Spectara.Revela.Core.Helpers;
 
@@ -14,6 +16,8 @@ public static class UrlRedaction
 {
     private const string SchemeSeparator = "://";
     private const string RedactedPlaceholder = "<redacted>";
+    private static readonly SearchValues<char> TextTerminators =
+        SearchValues.Create(" \t\r\n\"'<>()[]");
 
     /// <summary>
     /// Returns <paramref name="value"/> without user info, query and fragment when it is a network URL.
@@ -45,5 +49,47 @@ public static class UrlRedaction
         return separator > 0
             ? string.Concat(value.AsSpan(0, separator + SchemeSeparator.Length), RedactedPlaceholder)
             : value;
+    }
+
+    /// <summary>
+    /// Redacts network URLs embedded in an arbitrary diagnostic message.
+    /// </summary>
+    /// <param name="text">A message that may contain one or more URLs.</param>
+    /// <returns>The message with each URL's credentials, query and fragment removed.</returns>
+    [return: NotNullIfNotNull(nameof(text))]
+    public static string? RedactText(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        var remainingStart = 0;
+        var start = FindUrlStart(text, 0);
+        if (start < 0)
+        {
+            return text;
+        }
+
+        var result = new StringBuilder(text.Length);
+        while (start >= 0)
+        {
+            result.Append(text, remainingStart, start - remainingStart);
+            var relativeEnd = text.AsSpan(start).IndexOfAny(TextTerminators);
+            var end = relativeEnd < 0 ? text.Length : start + relativeEnd;
+            result.Append(Redact(text[start..end]));
+            remainingStart = end;
+            start = FindUrlStart(text, remainingStart);
+        }
+
+        result.Append(text, remainingStart, text.Length - remainingStart);
+        return result.ToString();
+    }
+
+    private static int FindUrlStart(string text, int startIndex)
+    {
+        var http = text.IndexOf("http://", startIndex, StringComparison.OrdinalIgnoreCase);
+        var https = text.IndexOf("https://", startIndex, StringComparison.OrdinalIgnoreCase);
+        return http < 0 ? https : https < 0 ? http : Math.Min(http, https);
     }
 }

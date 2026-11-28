@@ -17,8 +17,8 @@ internal static partial class PackageManagerLogging
     [LoggerMessage(Level = LogLevel.Information, Message = "Installing {PackageId} v{Version}")]
     public static partial void InstallingVersion(this ILogger<PackageManager> logger, string packageId, string version);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to install plugin {PackageId}")]
-    public static partial void InstallFailed(this ILogger<PackageManager> logger, Exception exception, string packageId);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to install package {PackageId} ({ErrorType})")]
+    public static partial void InstallFailed(this ILogger<PackageManager> logger, string errorType, string packageId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Uninstalling plugin: {PackageId}")]
     public static partial void UninstallingPlugin(this ILogger<PackageManager> logger, string packageId);

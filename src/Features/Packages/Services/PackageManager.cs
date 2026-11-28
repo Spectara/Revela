@@ -1,3 +1,4 @@
+using System.Net;
 using NuGet.Packaging;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
@@ -7,6 +8,7 @@ using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Logging;
 using Spectara.Revela.Sdk.Hosting;
+using Spectara.Revela.Sdk.Validation;
 using NuGetPackageSource = NuGet.Configuration.PackageSource;
 
 namespace Spectara.Revela.Features.Packages.Services;
@@ -26,6 +28,18 @@ public sealed class PackageManager(
     INuGetSourceManager nugetSourceManager,
     IBuildInfo buildInfo) : IPackageInstaller
 {
+    private readonly Func<string> tempFileFactory = Path.GetTempFileName;
+
+    internal PackageManager(
+        HttpClient httpClient,
+        NupkgExtractor extractor,
+        ILogger<PackageManager> logger,
+        INuGetSourceManager nugetSourceManager,
+        IBuildInfo buildInfo,
+        Func<string> tempFileFactory)
+        : this(httpClient, extractor, logger, nugetSourceManager, buildInfo) =>
+        this.tempFileFactory = tempFileFactory;
+
     /// <summary>
     /// Gets the plugin directory based on installation type.
     /// </summary>
@@ -50,8 +64,8 @@ public sealed class PackageManager(
     /// <param name="source">Custom NuGet source (https:// URL, local folder, or configured feed name; null = all configured sources).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// <see cref="PackageInstallStatus.Installed"/> with the exact version, <see cref="PackageInstallStatus.WrongPackageType"/>
-    /// (nothing written) or <see cref="PackageInstallStatus.Failed"/>.
+    /// <see cref="PackageInstalled"/> with the exact version, <see cref="PackageWrongPackageType"/>
+    /// (nothing written) or <see cref="PackageInstallFailed"/>.
     /// </returns>
     public async Task<PackageInstallResult> InstallAsync(
         string packageId,
@@ -77,7 +91,7 @@ public sealed class PackageManager(
             {
                 if (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
                 {
-                    if (!PackageTrustPolicy.IsAllowedSource(uri))
+                    if (!IsSafePackageDownloadDestination(uri))
                     {
                         logger.InsecureSourceRejected(packageId);
                         return Failed;
@@ -146,7 +160,7 @@ public sealed class PackageManager(
         }
         catch (Exception ex)
         {
-            logger.InstallFailed(ex, packageId);
+            logger.InstallFailed(ex.GetType().Name, UrlRedaction.RedactText(packageId));
             return Failed;
         }
     }
@@ -209,7 +223,7 @@ public sealed class PackageManager(
     Task<bool> IPackageInstaller.UninstallAsync(string packageId, CancellationToken cancellationToken) =>
         Task.FromResult(Uninstall(packageId, cancellationToken));
 
-    private static PackageInstallResult Failed { get; } = new(PackageInstallStatus.Failed);
+    private static PackageInstallResult Failed { get; } = new PackageInstallFailed();
 
     internal async Task<PackageInstallResult> ExtractFromNuGetAsync(
         string packageId,
@@ -257,15 +271,18 @@ public sealed class PackageManager(
         }
 
         // Download package to temp file
-        var tempFile = Path.GetTempFileName();
+        var tempFile = tempFileFactory();
         try
         {
-            using (var packageStream = File.Create(tempFile))
+            await using (var packageStream = File.Create(tempFile))
             {
+                await using var boundedPackageStream = new BoundedWriteStream(
+                    packageStream,
+                    PackageSizeLimits.Default.MaxCompressedBytes);
                 var success = await resource.CopyNupkgToStreamAsync(
                     packageId,
                     targetVersion,
-                    packageStream,
+                    boundedPackageStream,
                     cacheContext,
                     NuGet.Common.NullLogger.Instance,
                     cancellationToken);
@@ -277,7 +294,13 @@ public sealed class PackageManager(
                 }
             }
 
-            return await extractor.ExtractAsync(tempFile, targetDir, requiredPackageType, cancellationToken);
+            return await extractor.ExtractAsync(
+                tempFile,
+                targetDir,
+                requiredPackageType,
+                packageId,
+                targetVersion,
+                cancellationToken);
         }
         finally
         {
@@ -294,16 +317,10 @@ public sealed class PackageManager(
         string targetDir,
         CancellationToken cancellationToken)
     {
-        await using var stream = await httpClient.GetStreamAsync(url, cancellationToken);
-
-        var tempFile = Path.GetTempFileName();
+        var tempFile = tempFileFactory();
         try
         {
-            await using (var fileStream = File.Create(tempFile))
-            {
-                await stream.CopyToAsync(fileStream, cancellationToken);
-            }
-
+            await DownloadPackageAsync(url, tempFile, cancellationToken);
             return await InstallFromNupkgAsync(tempFile, requiredPackageType, targetDir, cancellationToken);
         }
         finally
@@ -315,6 +332,63 @@ public sealed class PackageManager(
         }
     }
 
+    private async Task DownloadPackageAsync(Uri initialUrl, string destinationPath, CancellationToken cancellationToken)
+    {
+        var current = initialUrl;
+        for (var redirect = 0; redirect <= 5; redirect++)
+        {
+            if (!IsSafePackageDownloadRedirect(initialUrl, current))
+            {
+                throw new HttpRequestException(
+                    $"Refusing an untrusted package download destination: {UrlRedaction.Redact(current.AbsoluteUri)}");
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            if (response.StatusCode is HttpStatusCode.MovedPermanently
+                or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther
+                or HttpStatusCode.TemporaryRedirect
+                or HttpStatusCode.PermanentRedirect)
+            {
+                var location = response.Headers.Location;
+                if (location is null
+                    || !Uri.TryCreate(current, location, out var redirected)
+                    || redirected.UserInfo.Length > 0
+                    || !IsSafePackageDownloadRedirect(initialUrl, redirected))
+                {
+                    throw new HttpRequestException(
+                        $"Refusing an untrusted package redirect from {UrlRedaction.Redact(current.AbsoluteUri)}");
+                }
+
+                current = redirected;
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is long contentLength
+                && contentLength > PackageSizeLimits.Default.MaxCompressedBytes)
+            {
+                throw new InvalidDataException(
+                    $"Package exceeds the maximum compressed size of {PackageSizeLimits.Default.MaxCompressedBytes} bytes.");
+            }
+
+            await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var fileStream = File.Create(destinationPath);
+            await using var boundedStream = new BoundedWriteStream(
+                fileStream,
+                PackageSizeLimits.Default.MaxCompressedBytes);
+            await responseStream.CopyToAsync(boundedStream, cancellationToken);
+            return;
+        }
+
+        throw new HttpRequestException("Package download redirect limit exceeded.");
+    }
+
     internal async Task<PackageInstallResult> InstallFromNupkgAsync(
         string nupkgPath,
         string? requiredPackageType,
@@ -324,9 +398,9 @@ public sealed class PackageManager(
 
     private PackageInstallResult Logged(PackageInstallResult result)
     {
-        if (result.Status == PackageInstallStatus.Installed)
+        if (result.Value is PackageInstalled installed)
         {
-            logger.PluginInstalled(result.Package!.Id);
+            logger.PluginInstalled(installed.Package.Id);
         }
 
         return result;
@@ -367,12 +441,12 @@ public sealed class PackageManager(
                 logger.SourceFailed(source.Name);
             }
 
-            if (result.Status == PackageInstallStatus.WrongPackageType)
+            if (result.Value is PackageWrongPackageType)
             {
                 return result;
             }
 
-            if (result.Status == PackageInstallStatus.Installed)
+            if (result.Value is PackageInstalled)
             {
                 logger.SuccessFromSource(packageId, source.Name);
                 return Logged(result);
@@ -406,6 +480,28 @@ public sealed class PackageManager(
 
     private bool IsPrereleaseHost() =>
         NuGetVersion.TryParse(buildInfo.Version, out var hostVersion) && hostVersion.IsPrerelease;
+
+    private static bool IsSafePackageDownloadDestination(Uri destination) =>
+        destination.UserInfo.Length == 0
+        && PackageTrustPolicy.IsAllowedSource(destination)
+        && (destination.IsLoopback || UrlSafety.IsSafeOutboundUrl(destination));
+
+    private static bool IsSafePackageDownloadRedirect(Uri initial, Uri destination)
+    {
+        if (destination.UserInfo.Length > 0 || !IsSafePackageDownloadDestination(destination))
+        {
+            return false;
+        }
+
+        if (destination.IsLoopback)
+        {
+            return initial.IsLoopback
+                && initial.IdnHost.Equals(destination.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && initial.Port == destination.Port;
+        }
+
+        return destination.Scheme != Uri.UriSchemeHttp;
+    }
 
     /// <summary>
     /// Parses a requested version. Missing, empty and <c>"latest"</c> mean "no explicit version"

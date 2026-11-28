@@ -1,6 +1,9 @@
+using NSubstitute;
 using Spectara.Revela.Core.Models;
-using Spectara.Revela.Features.Packages.Commands.Revela;
+using Spectara.Revela.Sdk.Services;
 using Spectre.Console;
+using PackagesWizard = Spectara.Revela.Features.Packages.Commands.Revela.Wizard;
+using ProjectWizard = Spectara.Revela.Commands.Project.Wizard;
 
 namespace Spectara.Revela.Tests.Commands.Packages;
 
@@ -23,7 +26,7 @@ public sealed class WizardTests
             Entry("spectara.revela.plugins.lowercase"),
         ];
 
-        var (offeredThemes, offeredPlugins) = Wizard.PartitionPackages(themes, plugins);
+        var (offeredThemes, offeredPlugins) = PackagesWizard.PartitionPackages(themes, plugins);
 
         CollectionAssert.AreEqual(ExpectedThemes, offeredThemes.Select(p => p.Id).ToArray());
         CollectionAssert.AreEqual(ExpectedPlugins, offeredPlugins.Select(p => p.Id).ToArray());
@@ -36,9 +39,27 @@ public sealed class WizardTests
     {
         var entry = Entry(isTheme ? "Spectara.Revela.Themes.X" : "Spectara.Revela.Plugins.X", "[/][red]boom");
 
-        var label = Wizard.FormatChoiceLabel(entry, isTheme);
+        var label = PackagesWizard.FormatChoiceLabel(entry, isTheme);
 
         Assert.Contains("[/][red]boom", Markup.Remove(label), StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public void BuildNextStepsText_UsesResolvedSourceAndOutputPaths()
+    {
+        var pathResolver = Substitute.For<IPathResolver>();
+        var sourcePath = @"C:\temp\custom-source-folder";
+        var outputPath = @"C:\temp\custom-output-folder";
+        pathResolver.SourcePath.Returns(sourcePath);
+        pathResolver.OutputPath.Returns(outputPath);
+
+        var text = ProjectWizard.BuildNextStepsText(pathResolver);
+
+        var plain = Markup.Remove(text);
+        Assert.Contains(sourcePath, plain, StringComparison.Ordinal);
+        Assert.Contains(outputPath, plain, StringComparison.Ordinal);
+        Assert.DoesNotContain("source/", plain, StringComparison.Ordinal);
+        Assert.DoesNotContain("output/", plain, StringComparison.Ordinal);
     }
 
     private static PackageIndexEntry Entry(string id, string description = "Test") =>

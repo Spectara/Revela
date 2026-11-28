@@ -1,9 +1,9 @@
-using Microsoft.Extensions.Options;
 using Spectara.Revela.Commands.Config.Project;
 using Spectara.Revela.Commands.Config.Site;
 using Spectara.Revela.Sdk;
 using Spectara.Revela.Sdk.Abstractions;
 using Spectara.Revela.Sdk.Output;
+using Spectara.Revela.Sdk.Services;
 using Spectre.Console;
 
 namespace Spectara.Revela.Commands.Project;
@@ -24,7 +24,7 @@ namespace Spectara.Revela.Commands.Project;
 /// </remarks>
 internal sealed partial class Wizard(
     ILogger<Wizard> logger,
-    IOptions<ProjectEnvironment> projectEnvironment,
+    IPathResolver pathResolver,
     ConfigProjectCommand configProjectCommand,
     ConfigSiteCommand configSiteCommand,
     IEnumerable<IWizardStep> wizardSteps)
@@ -223,21 +223,7 @@ internal sealed partial class Wizard(
     {
         AnsiConsole.WriteLine();
 
-        var folderName = projectEnvironment.Value.FolderName;
-
-        var lines = new List<string>
-        {
-            "[green]✓ Project created successfully![/]",
-            "",
-            "[bold]Next steps:[/]",
-            "  [cyan]1.[/] Add images to the [bold]source/[/] folder",
-            "  [cyan]2.[/] Run [bold]revela generate all[/] to build your site",
-            "  [cyan]3.[/] View your site in [bold]output/[/]",
-            "",
-            "[dim]Tip: Create subfolders in source/ to organize galleries[/]",
-        };
-
-        var panel = new Panel(new Markup(string.Join("\n", lines)))
+        var panel = new Panel(new Markup(BuildNextStepsText(pathResolver)))
             .WithHeader("[green]Complete[/]")
             .WithSuccessStyle()
             .Padding(1, 0);
@@ -247,6 +233,26 @@ internal sealed partial class Wizard(
         AnsiConsole.MarkupLine("[dim]Press any key to continue...[/]");
 
         Console.ReadKey(intercept: true);
+    }
+
+    internal static string BuildNextStepsText(IPathResolver pathResolver)
+    {
+        var sourcePath = pathResolver.SourcePath;
+        var outputPath = pathResolver.OutputPath;
+
+        var lines = new List<string>
+        {
+            "[green]✓ Project created successfully![/]",
+            "",
+            "[bold]Next steps:[/]",
+            $"  [cyan]1.[/] Add images to the [bold]{Markup.Escape(sourcePath)}[/] folder",
+            "  [cyan]2.[/] Run [bold]revela generate all[/] to build your site",
+            $"  [cyan]3.[/] View your site in [bold]{Markup.Escape(outputPath)}[/]",
+            "",
+            $"[dim]Tip: Create subfolders in {Markup.Escape(sourcePath)} to organize galleries[/]",
+        };
+
+        return string.Join("\n", lines);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Starting project setup wizard")]

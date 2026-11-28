@@ -486,7 +486,7 @@ YourName.Revela.Plugin.Example/
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
@@ -502,12 +502,14 @@ YourName.Revela.Plugin.Example/
 
   <ItemGroup>
     <PackageReference Include="Spectara.Revela.Sdk" Version="0.0.1-beta.21" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
   </ItemGroup>
 </Project>
 ```
 
 Choose an SDK package version compatible with the Revela host you target; the versions above are examples, not a latest-release declaration. The HTTP package supports the typed-client examples below. The SDK includes its generators as compile-time analyzers; no separate Revela generator package is needed.
+
+For multi-targeted packages, Revela selects the nearest compatible `lib/` framework group. Framework selection does not guarantee SDK compatibility: use a Revela SDK version compatible with the host.
 
 > **SDK source:** `Spectara.Revela.Sdk` is not published on NuGet.org yet. Download `Spectara.Revela.Sdk.<version>.nupkg` from [GitHub Releases](https://github.com/spectara/revela/releases) and add its folder as a package source in your `NuGet.Config` so the `PackageReference` above can restore.
 
@@ -798,7 +800,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - run: dotnet pack -c Release -o ./nupkgs -p:PackageVersion=${GITHUB_REF_NAME#v}
       - run: dotnet nuget push "./nupkgs/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate
 ```
