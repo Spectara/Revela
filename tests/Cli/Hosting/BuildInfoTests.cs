@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 
 using Spectara.Revela.Cli.Hosting;
 using Spectara.Revela.Sdk.Hosting;
@@ -68,11 +69,13 @@ public sealed class BuildInfoTests
     public void DetectHostKind_CliEmbeddedAssembly_ReturnsStandalone()
     {
         // Locate Cli.Embedded's revela.dll relative to this test assembly.
-        // Layout: artifacts/bin/Tests.Cli/{Config}/net10.0/  →  ../../../Cli.Embedded/{Config}/net10.0/revela.dll
+        // Layout: artifacts/bin/Tests.Cli/{Config}/{TargetFramework}/
+        // → ../../../Cli.Embedded/{Config}/{TargetFramework}/revela.dll
         var testAsmDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
         var configuration = Path.GetFileName(Path.GetDirectoryName(testAsmDir))!;
+        var targetFramework = Path.GetFileName(testAsmDir);
         var embeddedDll = Path.GetFullPath(Path.Combine(
-            testAsmDir, "..", "..", "..", "Cli.Embedded", configuration, "net10.0", "revela.dll"));
+            testAsmDir, "..", "..", "..", "Cli.Embedded", configuration, targetFramework, "revela.dll"));
 
         if (!File.Exists(embeddedDll))
         {
@@ -80,8 +83,31 @@ public sealed class BuildInfoTests
         }
 
         var asm = Assembly.LoadFile(embeddedDll);
+        var hostKind = asm
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => string.Equals(
+                attribute.Key,
+                "Revela.HostKind",
+                StringComparison.Ordinal));
 
-        var kind = BuildInfo.DetectHostKindForTesting(asm);
+        Assert.AreEqual("Standalone", hostKind.Value);
+        Assert.AreEqual(
+            HostKind.Standalone,
+            BuildInfo.DetectHostKindForTesting(asm));
+    }
+
+    [TestMethod]
+    public void DetectHostKind_AssemblyWithStandaloneMetadata_ReturnsStandalone()
+    {
+        var name = new AssemblyName($"Revela.BuildInfo.Standalone.{Guid.NewGuid():N}");
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(name, AssemblyBuilderAccess.Run);
+        var constructor = typeof(AssemblyMetadataAttribute).GetConstructor(
+            [typeof(string), typeof(string)])!;
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(
+            constructor,
+            ["Revela.HostKind", "Standalone"]));
+
+        var kind = BuildInfo.DetectHostKindForTesting(assembly);
 
         Assert.AreEqual(HostKind.Standalone, kind);
     }
