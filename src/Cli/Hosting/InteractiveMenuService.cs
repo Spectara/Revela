@@ -369,7 +369,7 @@ internal sealed partial class InteractiveMenuService(
     {
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[dim]Press any key to continue...[/]");
-        Console.ReadKey(intercept: true);
+        AnsiConsole.Console.Input.ReadKey(intercept: true);
     }
 
     /// <summary>

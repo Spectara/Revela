@@ -232,7 +232,7 @@ internal sealed partial class Wizard(
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[dim]Press any key to continue...[/]");
 
-        Console.ReadKey(intercept: true);
+        AnsiConsole.Console.Input.ReadKey(intercept: true);
     }
 
     internal static string BuildNextStepsText(IPathResolver pathResolver)
