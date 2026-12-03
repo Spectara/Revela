@@ -101,7 +101,7 @@ tree from them:
 | `HideWhenProjectExists` | Hide one-time setup commands once a project exists. |
 | `IsSequentialStep` | Include the command in `<parent> all` (for example `generate all`). |
 
-Use System.CommandLine 2.0 (`new Option<T>("--name", "-n")`, `command.SetAction(...)`).
+Use System.CommandLine 3.0 (`new Option<T>("--name", "-n")`, `command.SetAction(...)`).
 Commands that only exist to show something may write to the console; services and
 pipeline steps must not.
 

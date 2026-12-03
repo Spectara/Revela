@@ -1,7 +1,7 @@
 ---
 name: Revela Dev
 include-custom-instructions: true
-description: "Revela .NET 11 static site generator development agent. Use for: implementing features, fixing bugs, adding commands/plugins/services, writing tests, reviewing code, refactoring, and any development work on the Revela codebase. Knows System.CommandLine 2.0, NetVips, Scriban, plugin architecture, IPathResolver, and all project conventions."
+description: "Revela .NET 11 static site generator development agent. Use for: implementing features, fixing bugs, adding commands/plugins/services, writing tests, reviewing code, refactoring, and any development work on the Revela codebase. Knows System.CommandLine 3.0, NetVips, Scriban, plugin architecture, IPathResolver, and all project conventions."
 agents: [Explore, 'Pattern Finder', 'Revela Scout MAI', 'Revela Worker MAI', 'Revela Reviewer', 'UX Advocate']
 handoffs:
   - label: Review Changes (Revela Reviewer)
@@ -69,7 +69,7 @@ When delegated, use the returned `key_snippet`s as your template. Research shoul
 You deeply understand the Revela architecture:
 
 - **Plugin lifecycle**: `ConfigureServices` → build host → `GetCommands(IServiceProvider)`
-- **System.CommandLine 2.0** (final release, NOT beta): `new Option<T>("--name", "-n")`, `command.SetAction()`, `parseResult.GetValue(option)`
+- **System.CommandLine 3.0** (NOT beta): `new Option<T>("--name", "-n")`, `command.SetAction()`, `parseResult.GetValue(option)`
 - **IPathResolver**: Never hardcode "source"/"output" paths — always use `IPathResolver.SourcePath`/`OutputPath`
 - **Template context**: `image_formats` is global, `image.sizes` is per-image, the page body is `gallery.body` (no `page_content`), extra page variables come from front matter `data` (`$galleries`, `$images`, plugin JSON). `site.json` reaches templates as `site` via RenderService (dynamic, theme-specific) and is also bound via IConfiguration (`SiteCoreConfig`, section `site`)
 - **ProjectPaths / artifact ownership**: Resolve internal files under the project root with `ProjectPaths.GetOwnerDirectory(artifact.Owner)` (`.revela/<owner>/`), not a shared cache directory. Every produced file set belongs to a registered `IArtifactInvalidator`; its `ArtifactKind` determines lifecycle/clean behavior, not its folder. Only published site files go to `IPathResolver.OutputPath`. See [artifact ownership](../../docs/architecture.md#artifact-ownership).

@@ -220,8 +220,10 @@ dotnet list package | findstr NetVips
 ```
 
 Should show:
-- `NetVips` (3.1.0)
-- `NetVips.Native` (8.17.3)
+- `NetVips`
+- `NetVips.Native`
+
+Their versions are managed in [`Directory.Packages.props`](../Directory.Packages.props).
 
 ### Code Style Errors (CA1848, IDE0055)
 
@@ -236,10 +238,10 @@ Should show:
 
 ### System.CommandLine Version
 
-**Solution:** We use 2.0.0 (final). Check `Directory.Packages.props`:
+**Solution:** We use 3.0.0. Check `Directory.Packages.props`:
 
 ```xml
-<PackageVersion Include="System.CommandLine" Version="2.0.0" />
+<PackageVersion Include="System.CommandLine" Version="3.0.0" />
 ```
 
 ---

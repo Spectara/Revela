@@ -105,7 +105,7 @@ These are enforced by `.editorconfig` (warnings → errors via `TreatWarningsAsE
 4. **`CultureInfo.InvariantCulture`** on every formatting call.
 5. **`LoggerMessage` source generator** — never `logger.LogInformation($"...")`.
 6. **Never hardcode `"source"` / `"output"`** — inject `IPathResolver`.
-7. **System.CommandLine 2.0 final API** — NOT beta. `new Option<T>("--name", "-n")`, `command.SetAction(...)`.
+7. **System.CommandLine 3.0 API** — NOT beta. `new Option<T>("--name", "-n")`, `command.SetAction(...)`.
 8. **No `ConfigureAwait(false)`** — CA2007 is suppressed (this is an app, not a library).
 9. **Fix root cause, don't suppress** — convert `List<T>` → `IReadOnlyList<T>`, `string url` → `Uri?`, etc.
 10. **`Markup.Escape(input)`** for Spectre output — never custom escaping.
