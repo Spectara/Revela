@@ -86,24 +86,24 @@ public sealed class ConfigThemeCommandTests
     }
 
     [TestMethod]
-    [DataRow("")]
-    [DataRow("   ")]
-    public async Task ExecuteAsync_ViewerWithBlankCurrentTheme_UsesLumina(string currentThemeName)
+    public async Task ExecuteAsync_PromptKeepsCurrentTheme_WritesThemeName()
     {
-        var (command, themeService) = CreateCommand(currentThemeName, installedThemeName: "Lumina");
+        // The setup wizard prompts; accepting the preselected default must still record it in project.json.
+        var (command, themeService) = CreateCommand(currentThemeName: "Lumina", installedThemeName: "Lumina", interactive: true);
 
-        var exitCode = await command.ExecuteAsync(null, "lightbox", clearViewer: false, CancellationToken.None);
+        var (exitCode, _) = await ConsoleCapture.RunInteractiveAsync(
+            () => command.ExecuteAsync(null, CancellationToken.None));
 
         Assert.AreEqual(0, exitCode);
         await themeService.Received(1).UpdateAsync(
-            Arg.Is<ThemeUpdateRequest>(request => request.ThemeName == null
-                && request.PhotoViewer == PhotoViewerMode.Lightbox),
+            Arg.Is<ThemeUpdateRequest>(request => request.ThemeName == "Lumina"),
             Arg.Any<CancellationToken>());
     }
 
     private static (ConfigThemeCommand Command, IThemeService ThemeService) CreateCommand(
         string currentThemeName = "Full",
-        string installedThemeName = "Full")
+        string installedThemeName = "Full",
+        bool interactive = false)
     {
         var configService = Substitute.For<IConfigService>();
         configService.IsProjectInitialized().Returns(true);
@@ -150,6 +150,6 @@ public sealed class ConfigThemeCommandTests
             NullLogger<ConfigThemeCommand>.Instance,
             configService,
             themeService,
-            FakeConsoleCapabilities.NonInteractive), themeService);
+            interactive ? new FakeConsoleCapabilities(isInteractive: true) : FakeConsoleCapabilities.NonInteractive), themeService);
     }
 }

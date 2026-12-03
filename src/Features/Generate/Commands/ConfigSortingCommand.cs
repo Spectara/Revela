@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Spectara.Revela.Core.Abstractions;
 using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Sdk;
+using Spectara.Revela.Sdk.Configuration;
 using Spectara.Revela.Sdk.Configuration.Keys;
 using Spectara.Revela.Sdk.Hosting;
 using Spectara.Revela.Sdk.Output;
@@ -197,9 +198,18 @@ internal sealed class ConfigSortingCommand(IConfigService configService, IConsol
         var sorting = generate?[GenerateConfigKeys.Sorting]?.AsObject();
         var currentGalleries = sorting?[SortingConfigKeys.Galleries]?.GetValue<string>() ?? "asc";
         var imagesObj = sorting?[SortingConfigKeys.Images]?.AsObject();
-        var currentField = imagesObj?[ImageSortConfigKeys.Field]?.GetValue<string>() ?? "dateTaken";
+        var defaultImageSort = new ImageSortConfig();
+        var currentField = imagesObj?[ImageSortConfigKeys.Field]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(currentField))
+        {
+            currentField = defaultImageSort.Field;
+        }
         var currentDirection = imagesObj?[ImageSortConfigKeys.Direction]?.GetValue<string>() ?? "desc";
-        var currentFallback = imagesObj?[ImageSortConfigKeys.Fallback]?.GetValue<string>() ?? "filename";
+        var currentFallback = imagesObj?[ImageSortConfigKeys.Fallback]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(currentFallback))
+        {
+            currentFallback = defaultImageSort.Fallback;
+        }
 
         AnsiConsole.Write(new Rule("[cyan]Sorting Configuration[/]").RuleStyle("grey"));
         AnsiConsole.WriteLine();

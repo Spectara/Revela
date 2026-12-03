@@ -92,6 +92,7 @@ internal sealed partial class ConfigPathsCommand(
 
         // Get current config
         var current = pathsConfig.CurrentValue;
+        var defaults = new PathsConfig();
 
         string source, output;
 
@@ -134,11 +135,19 @@ internal sealed partial class ConfigPathsCommand(
             // CLI mode: use provided values or keep current
             source = sourceArg ?? current.Source;
             output = outputArg ?? current.Output;
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                source = defaults.Source;
+            }
+
+            if (string.IsNullOrWhiteSpace(output))
+            {
+                output = defaults.Output;
+            }
         }
 
         // Check if anything changed
         var hasChanges = source != current.Source || output != current.Output;
-        var defaults = new PathsConfig();
 
         if (!hasChanges)
         {

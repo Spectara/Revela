@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.Extensions.Options;
 using Spectara.Revela.Core.Abstractions;
 using Spectara.Revela.Core.Helpers;
+using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Generate.Infrastructure;
 using Spectara.Revela.Features.Generate.Services;
 using Spectara.Revela.Sdk;
@@ -40,8 +41,8 @@ internal sealed partial class CleanImagesCommand(
     ILogger<CleanImagesCommand> logger,
     IPathResolver pathResolver,
     IManifestRepository manifestRepository,
+    IImageSizesProvider imageSizesProvider,
     IOptionsMonitor<GenerateConfig> generateConfig,
-    IOptionsMonitor<ThemeConfig> themeConfig,
     IOptions<ProjectEnvironment> projectEnvironment) : IPipelineStep
 {
     // ── IPipelineStep (service-level, no UI) ──
@@ -82,7 +83,11 @@ internal sealed partial class CleanImagesCommand(
             return OperationResult.Fail("Manifest contains no images — run scan first");
         }
 
-        var configuredSizes = themeConfig.CurrentValue.Images.Sizes;
+        if (!TryGetConfiguredSizes(out var configuredSizes, out var sizesError))
+        {
+            return OperationResult.Fail(sizesError);
+        }
+
         var analysis = AnalyzeImagesDirectory(validImageNames, activeFormats.Keys, configuredSizes, cancellationToken);
 
         if (analysis.IsEmpty)
@@ -192,8 +197,6 @@ internal sealed partial class CleanImagesCommand(
 
         // Get current configuration
         var activeFormats = generateConfig.CurrentValue.Images.GetActiveFormats();
-        var configuredSizes = themeConfig.CurrentValue.Images.Sizes;
-
         if (activeFormats.Count == 0)
         {
             AnsiConsole.MarkupLine($"{OutputMarkers.Warning} No image formats configured - run 'revela config image' first");
@@ -208,6 +211,12 @@ internal sealed partial class CleanImagesCommand(
         {
             AnsiConsole.MarkupLine($"{OutputMarkers.Warning} Manifest contains no images - run 'revela generate scan' first");
             AnsiConsole.MarkupLine("[dim]This prevents accidentally deleting all images when manifest is empty.[/]");
+            return 1;
+        }
+
+        if (!TryGetConfiguredSizes(out var configuredSizes, out var sizesError))
+        {
+            AnsiConsole.MarkupLine($"{OutputMarkers.Error} {Markup.Escape(sizesError)}");
             return 1;
         }
 
@@ -236,6 +245,24 @@ internal sealed partial class CleanImagesCommand(
         DisplaySummary(result);
 
         return 0;
+    }
+
+    private bool TryGetConfiguredSizes(
+        [NotNullWhen(true)] out IReadOnlyList<int>? sizes,
+        [NotNullWhen(false)] out string? error)
+    {
+        try
+        {
+            sizes = imageSizesProvider.GetSizes();
+            error = null;
+            return true;
+        }
+        catch (InvalidOperationException exception)
+        {
+            sizes = null;
+            error = exception.Message;
+            return false;
+        }
     }
 
     /// <summary>

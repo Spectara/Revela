@@ -30,52 +30,50 @@ public sealed partial class ThemeRegistry(
     }
 
     /// <inheritdoc />
-    public ITheme? Resolve(string? themeName, string projectPath)
+    public ITheme? Resolve(string themeName, string projectPath)
     {
-        var name = Sdk.Configuration.ThemeConfig.ResolveName(themeName);
-        LogResolvingTheme(logger, name);
+        LogResolvingTheme(logger, themeName);
 
         // 1. Check local themes folder
-        var localTheme = TryResolveLocalTheme(name, projectPath);
+        var localTheme = TryResolveLocalTheme(themeName, projectPath);
         if (localTheme is not null)
         {
-            LogFoundLocalTheme(logger, name, projectPath);
+            LogFoundLocalTheme(logger, themeName, projectPath);
             return localTheme;
         }
 
         // 2. Check installed themes (base themes only — Prefix is null)
         var installedTheme = installedThemes.FirstOrDefault(
             t => t.Prefix is null
-                && t.Metadata.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                && t.Metadata.Name.Equals(themeName, StringComparison.OrdinalIgnoreCase));
 
         if (installedTheme is not null)
         {
-            LogFoundInstalledTheme(logger, name);
+            LogFoundInstalledTheme(logger, themeName);
             return installedTheme;
         }
 
         // 3. Not found
-        LogThemeNotFound(logger, name);
+        LogThemeNotFound(logger, themeName);
         return null;
     }
 
     /// <inheritdoc />
-    public ITheme? ResolveInstalled(string? themeName)
+    public ITheme? ResolveInstalled(string themeName)
     {
-        var name = Sdk.Configuration.ThemeConfig.ResolveName(themeName);
-        LogResolvingTheme(logger, name);
+        LogResolvingTheme(logger, themeName);
 
         var installedTheme = installedThemes.FirstOrDefault(
             t => t.Prefix is null
-                && t.Metadata.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                && t.Metadata.Name.Equals(themeName, StringComparison.OrdinalIgnoreCase));
 
         if (installedTheme is not null)
         {
-            LogFoundInstalledTheme(logger, name);
+            LogFoundInstalledTheme(logger, themeName);
             return installedTheme;
         }
 
-        LogThemeNotFound(logger, name);
+        LogThemeNotFound(logger, themeName);
         return null;
     }
 

@@ -96,8 +96,13 @@ public sealed class ImageSortConfig
     /// </summary>
     /// <remarks>
     /// Use dot notation for nested properties: "exif.focalLength", "exif.raw.Rating".
+    /// Missing or blank uses "dateTaken".
     /// </remarks>
-    public string Field { get; set; } = "dateTaken";
+    public string Field
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "dateTaken" : value;
+    } = "dateTaken";
 
     /// <summary>
     /// Sort direction.
@@ -108,7 +113,11 @@ public sealed class ImageSortConfig
     /// Fallback field when primary field is null/missing.
     /// </summary>
     /// <remarks>
-    /// Uses same direction as primary sort.
+    /// Uses same direction as primary sort. Missing or blank uses "filename".
     /// </remarks>
-    public string Fallback { get; set; } = "filename";
+    public string Fallback
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "filename" : value;
+    } = "filename";
 }

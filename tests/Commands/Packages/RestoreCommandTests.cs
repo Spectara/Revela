@@ -68,10 +68,10 @@ public sealed class RestoreCommandTests
     }
 
     [TestMethod]
-    [DataRow(null, null)]
-    [DataRow("  ", null)]
+    [DataRow(null, "Lumina")]
+    [DataRow("  ", "Lumina")]
     [DataRow("Noir", "Noir")]
-    public void GetActiveThemeName_ReturnsConfiguredManifestName(string? configured, string? expected)
+    public void GetActiveThemeName_ReturnsConfiguredManifestNameOrDefault(string? configured, string expected)
     {
         using var configuration = (ConfigurationRoot)new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["theme:name"] = configured })
@@ -86,14 +86,15 @@ public sealed class RestoreCommandTests
     #region Check
 
     [TestMethod]
-    public async Task Check_NothingDeclared_ReportsNoDependencies()
+    public async Task Check_NothingDeclared_ReportsOnlyTheInstalledDefaultTheme()
     {
         using var project = TestProject.CreateMinimal();
 
-        var (exitCode, output) = await InvokeAsync(project, Scanner(), EmptyRegistry(), ["--check"]);
+        var (exitCode, output) = await InvokeAsync(project, Scanner(), DefaultThemeRegistry(), ["--check"]);
 
         Assert.AreEqual(0, exitCode);
-        Assert.Contains("No dependencies to restore.", output, StringComparison.Ordinal);
+        Assert.Contains("Theme Lumina", output, StringComparison.Ordinal);
+        Assert.Contains("All 1 dependency(ies) are installed.", output, StringComparison.Ordinal);
     }
 
     [TestMethod]
@@ -102,7 +103,7 @@ public sealed class RestoreCommandTests
         using var project = TestProject.CreateMinimal();
 
         var (exitCode, output) = await InvokeAsync(
-            project, Scanner(packages: [("Acme.Revela.Watermark", "1.0.0")]), EmptyRegistry(), ["--check"]);
+            project, Scanner(packages: [("Acme.Revela.Watermark", "1.0.0")]), DefaultThemeRegistry(), ["--check"]);
 
         Assert.AreEqual(1, exitCode);
         Assert.Contains("Package Acme.Revela.Watermark - missing", output, StringComparison.Ordinal);
@@ -123,7 +124,7 @@ public sealed class RestoreCommandTests
         var (exitCode, output) = await InvokeAsync(
             project,
             Scanner(packages: [(packageReference, "1.0.0")]),
-            EmptyRegistry(),
+            DefaultThemeRegistry(),
             ["--check"],
             sourceManager: sourceManager);
 
@@ -145,12 +146,12 @@ public sealed class RestoreCommandTests
         var (exitCode, output) = await InvokeAsync(
             project,
             Scanner(packages: [("Spectara.Revela.Plugins.Source.Calendar", "2.0.0")]),
-            EmptyRegistry(),
+            DefaultThemeRegistry(),
             ["--check"],
             installedPlugins: [InstalledPlugin(installedId)]);
 
         Assert.AreEqual(expectedExitCode, exitCode);
-        Assert.Contains(expectedExitCode == 0 ? "All 1 dependency(ies) are installed." : "1 dependency(ies) missing.", output, StringComparison.Ordinal);
+        Assert.Contains(expectedExitCode == 0 ? "All 2 dependency(ies) are installed." : "1 dependency(ies) missing.", output, StringComparison.Ordinal);
         Assert.DoesNotContain("Installing ", output, StringComparison.Ordinal);
     }
 
@@ -207,7 +208,7 @@ public sealed class RestoreCommandTests
     {
         using var project = TestProject.CreateMinimal();
 
-        var (exitCode, output) = await InvokeAsync(project, Scanner(activeTheme: "Noir"), EmptyRegistry(), ["--check"]);
+        var (exitCode, output) = await InvokeAsync(project, Scanner(activeTheme: "Noir"), DefaultThemeRegistry(), ["--check"]);
 
         Assert.AreEqual(1, exitCode);
         Assert.Contains("Theme Noir - missing (no installed or local theme has this name)", output, StringComparison.Ordinal);
@@ -254,7 +255,7 @@ public sealed class RestoreCommandTests
         var (exitCode, output) = await InvokeAsync(
             project,
             Scanner(packages: [("Acme.Revela.Watermark", "1.0.0")]),
-            EmptyRegistry(),
+            DefaultThemeRegistry(),
             [],
             sourceManager: sourceManager);
 
@@ -301,7 +302,7 @@ public sealed class RestoreCommandTests
             var (exitCode, output) = await InvokeAsync(
                 project,
                 scannerProvider.GetRequiredService<IDependencyScanner>(),
-                EmptyRegistry(),
+                DefaultThemeRegistry(),
                 ["--allow-project-feeds"],
                 sourceManager: sourceManager,
                 configService: host.Services.GetRequiredService<IConfigService>());
@@ -341,7 +342,7 @@ public sealed class RestoreCommandTests
         try
         {
             var (exitCode, output) = await InvokeAsync(
-                project, Scanner([(packageId, "latest")]), EmptyRegistry(), [], sourceManager: sourceManager);
+                project, Scanner([(packageId, "latest")]), DefaultThemeRegistry(), [], sourceManager: sourceManager);
 
             Assert.AreEqual(0, exitCode, output);
             Assert.Contains($"Plugin {packageId} 2.1.0", output, StringComparison.Ordinal);
@@ -366,7 +367,7 @@ public sealed class RestoreCommandTests
         sourceManager.LoadSourcesAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         var (exitCode, output) = await InvokeAsync(
-            project, Scanner(activeTheme: "Noir"), EmptyRegistry(), [], sourceManager: sourceManager);
+            project, Scanner(activeTheme: "Noir"), DefaultThemeRegistry(), [], sourceManager: sourceManager);
 
         Assert.AreEqual(1, exitCode);
         Assert.Contains("No installed theme or declared dependency provides theme Noir", output, StringComparison.Ordinal);
@@ -380,7 +381,7 @@ public sealed class RestoreCommandTests
 
     private static IDependencyScanner Scanner(
         IReadOnlyList<(string Id, string? Version)>? packages = null,
-        string? activeTheme = null)
+        string activeTheme = ThemeConfig.DefaultName)
     {
         var scanner = Substitute.For<IDependencyScanner>();
         scanner.GetDependencies().Returns(
@@ -389,7 +390,8 @@ public sealed class RestoreCommandTests
         return scanner;
     }
 
-    private static ThemeRegistry EmptyRegistry() => new([], NullLogger<ThemeRegistry>.Instance);
+    private static ThemeRegistry DefaultThemeRegistry() =>
+        new([InstalledTheme("Spectara.Revela.Themes.Lumina", ThemeConfig.DefaultName)], NullLogger<ThemeRegistry>.Instance);
 
     private static IPlugin InstalledPlugin(string packageId)
     {

@@ -74,6 +74,27 @@ public sealed class ConfigCommandsNonInteractiveTests
     }
 
     [TestMethod]
+    public async Task ConfigImage_ThemeNameEmpty_ResolvesDefaultTheme()
+    {
+        var configService = ProjectConfigService();
+        configService.ReadProjectConfigAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var themeRegistry = Substitute.For<IThemeRegistry>();
+        themeRegistry.Resolve(Arg.Any<string>(), Arg.Any<string>()).Returns((ITheme?)null);
+        var command = new ConfigImageCommand(
+            NullLogger<ConfigImageCommand>.Instance,
+            Options.Create(new ProjectEnvironment { Path = "project" }),
+            Monitor(new ThemeConfig()),
+            themeRegistry,
+            configService,
+            FakeConsoleCapabilities.NonInteractive);
+
+        var (exitCode, _) = await ConsoleCapture.RunAsync(() => command.ExecuteAsync("webp,jpg", CancellationToken.None));
+
+        Assert.AreEqual(0, exitCode);
+        themeRegistry.Received().Resolve(ThemeConfig.DefaultName, "project");
+    }
+
+    [TestMethod]
     public async Task ConfigSorting_NoOptions_FailsWithOptionsHint()
     {
         var configService = ProjectConfigService();
@@ -119,6 +140,33 @@ public sealed class ConfigCommandsNonInteractiveTests
         Assert.AreEqual(1, exitCode);
         Assert.Contains("revela config paths --source <dir>", output);
         await AssertNothingWrittenAsync(configService);
+    }
+
+    [TestMethod]
+    public async Task ConfigPaths_BlankSourceArgument_UsesDefaultPath()
+    {
+        using var project = TestProject.Create();
+        var configService = ProjectConfigService();
+        JsonObject? receivedUpdates = null;
+        configService.UpdateProjectConfigAsync(
+            Arg.Do<JsonObject>(updates => receivedUpdates = updates),
+            Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var command = new ConfigPathsCommand(
+            NullLogger<ConfigPathsCommand>.Instance,
+            Options.Create(new ProjectEnvironment { Path = project.RootPath }),
+            Monitor(new PathsConfig { Source = "photos", Output = "dist" }),
+            Substitute.For<IPathResolver>(),
+            configService,
+            FakeConsoleCapabilities.NonInteractive);
+
+        var (exitCode, _) = await ConsoleCapture.RunAsync(
+            () => command.ExecuteAsync(string.Empty, null, CancellationToken.None));
+
+        Assert.AreEqual(0, exitCode);
+        await configService.Received(1).UpdateProjectConfigAsync(Arg.Any<JsonObject>(), Arg.Any<CancellationToken>());
+        Assert.IsNotNull(receivedUpdates);
+        Assert.AreEqual("source", receivedUpdates["paths"]?["source"]?.GetValue<string>());
+        Assert.AreEqual("dist", receivedUpdates["paths"]?["output"]?.GetValue<string>());
     }
 
     private static IConfigService ProjectConfigService()

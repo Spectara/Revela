@@ -62,11 +62,7 @@ public sealed class ConfigurationLoadingTests
             {
                 theme = new
                 {
-                    name = "Lumina",
-                    images = new
-                    {
-                        sizes = new List<int> { 320, 640, 1280, 1920 }
-                    }
+                    name = "Lumina"
                 }
             }));
         using var host = RevelaTestHost.Build(project.RootPath);
@@ -76,9 +72,6 @@ public sealed class ConfigurationLoadingTests
 
         // Assert
         Assert.AreEqual("Lumina", config.Name);
-        Assert.HasCount(4, config.Images.Sizes);
-        Assert.AreEqual(320, config.Images.Sizes[0]);
-        Assert.AreEqual(1920, config.Images.Sizes[3]);
     }
 
     [TestMethod]

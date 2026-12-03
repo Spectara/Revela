@@ -32,6 +32,7 @@ namespace Spectara.Revela.Commands.Info;
 internal sealed class InfoCommand(
     IBuildInfo buildInfo,
     IPackageContext packageContext,
+    IConfigService configService,
     IOptionsMonitor<ThemeConfig> themeConfig)
 {
     /// <summary>Creates the command definition.</summary>
@@ -56,15 +57,14 @@ internal sealed class InfoCommand(
 
         var pluginCount = packageContext.Plugins.Count;
         var themeCount = packageContext.Themes.Count;
-        var activeThemeName = themeConfig.CurrentValue.Name;
 
         var summary = new List<string>
         {
             $"[blue]Plugins:[/]      {pluginCount.ToString(CultureInfo.InvariantCulture)}",
             $"[blue]Themes:[/]       {themeCount.ToString(CultureInfo.InvariantCulture)}",
-            string.IsNullOrEmpty(activeThemeName)
-                ? "[blue]Active theme:[/] [dim](no project)[/]"
-                : $"[blue]Active theme:[/] {Markup.Escape(activeThemeName)}",
+            configService.IsProjectInitialized()
+                ? $"[blue]Active theme:[/] {Markup.Escape(themeConfig.CurrentValue.Name)}"
+                : "[blue]Active theme:[/] [dim](no project)[/]",
             string.Empty,
             $"[dim]Build:[/]        {Markup.Escape(buildInfo.Configuration)} ({Markup.Escape(buildInfo.RuntimeIdentifier)})",
             $"[dim]Build id:[/]     {Markup.Escape(buildInfo.InformationalVersion)}",

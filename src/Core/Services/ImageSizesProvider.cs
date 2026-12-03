@@ -92,7 +92,7 @@ public sealed partial class ImageSizesProvider(
 
         // Load from resolved theme
         var (_, resizeMode) = TryLoadThemeSettings();
-        cachedResizeMode = resizeMode ?? "longest";
+        cachedResizeMode = string.IsNullOrWhiteSpace(resizeMode) ? "longest" : resizeMode;
         return cachedResizeMode;
     }
 
@@ -119,12 +119,6 @@ public sealed partial class ImageSizesProvider(
     private (ReadOnlyCollection<int>? Sizes, string? ResizeMode) TryLoadThemeSettings()
     {
         var themeName = themeConfig.CurrentValue.Name;
-        if (string.IsNullOrEmpty(themeName))
-        {
-            LogNoThemeConfigured();
-            return (null, null);
-        }
-
         var projectPath = projectEnvironment.Value.Path;
         var theme = themeRegistry.Resolve(themeName, projectPath);
         if (theme is null)
@@ -169,8 +163,8 @@ public sealed partial class ImageSizesProvider(
             }
 
             // Cache both values
-            cachedSizes = sizes;
-            cachedResizeMode = resizeMode ?? "longest";
+            cachedSizes = sizes is { Count: > 0 } ? sizes : null;
+            cachedResizeMode = string.IsNullOrWhiteSpace(resizeMode) ? "longest" : resizeMode;
 
             return (sizes, resizeMode);
         }
@@ -187,9 +181,6 @@ public sealed partial class ImageSizesProvider(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Theme changed from '{OldTheme}' to '{NewTheme}', invalidating image sizes cache")]
     private partial void LogThemeChanged(string oldTheme, string newTheme);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No theme configured for image sizes")]
-    private partial void LogNoThemeConfigured();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Theme '{ThemeName}' not found for image sizes resolution")]
     private partial void LogThemeNotFound(string themeName);

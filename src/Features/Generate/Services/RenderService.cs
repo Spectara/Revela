@@ -214,7 +214,7 @@ internal sealed partial class RenderService(
             var siteModel = new SiteModel
             {
                 // Converted once and shared read-only by all pages, which may render in parallel.
-                Site = config.Site is { } site ? JsonScriptConverter.ToScriptValue(site, readOnly: true) : null,
+                Site = CreateSiteTemplateValue(config.Site, config.Project.Language),
                 Galleries = galleries,
                 Navigation = navigation,
                 Images = [.. galleries.SelectMany(gallery => gallery.Images)]
@@ -366,6 +366,24 @@ internal sealed partial class RenderService(
 
     #region Private Methods - Configuration
 
+    private static object? CreateSiteTemplateValue(JsonElement? site, string language)
+    {
+        if (site is null)
+        {
+            return null;
+        }
+
+        var value = JsonScriptConverter.ToScriptValue(site.Value, readOnly: true);
+        if (value is ScriptObject siteObject)
+        {
+            siteObject.IsReadOnly = false;
+            siteObject["language"] = language;
+            siteObject.IsReadOnly = true;
+        }
+
+        return value;
+    }
+
     private async Task<RenderContext> LoadConfigurationAsync(CancellationToken cancellationToken)
     {
         var project = projectConfig.CurrentValue;
@@ -373,14 +391,14 @@ internal sealed partial class RenderService(
 
         // Get theme name from ThemeConfig (IOptions pattern)
         // Fallback to the default theme if not configured
-        var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var themeName = themeConfig.CurrentValue.Name;
 
         return new RenderContext
         {
             Project = new RenderProjectSettings
             {
                 BaseUrl = project.BaseUrl?.ToString().TrimEnd('/'),
-                Language = !string.IsNullOrEmpty(site.Language) ? site.Language : "en",
+                Language = site.Language,
                 AssetsBasePath = project.AssetsBasePath,
                 BasePath = NormalizeBasePath(project.BasePath)
             },

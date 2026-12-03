@@ -22,11 +22,7 @@ public sealed class ThemeServiceTests
     public async Task UpdateAsync_ViewerOnly_WritesPartialThemeUpdatePreservingImages()
     {
         var (service, configService, _) = CreateService(
-            currentTheme: new ThemeConfig
-            {
-                Name = "Full",
-                Images = new ThemeImagesConfig { Sizes = [640, 1280], ResizeMode = "width" }
-            });
+            currentTheme: new ThemeConfig { Name = "Full" });
         JsonObject? captured = null;
         configService.UpdateProjectConfigAsync(
             Arg.Do<JsonObject>(update => captured = update),
@@ -144,13 +140,13 @@ public sealed class ThemeServiceTests
     [TestMethod]
     [DataRow("")]
     [DataRow("   ")]
-    public void GetFiles_BlankRequestedName_UsesLumina(string requestedName)
+    public void GetFiles_BlankRequestedName_UsesConfiguredTheme(string requestedName)
     {
         var (service, _, _) = CreateService(new ThemeConfig { Name = "Full" });
 
         var files = service.GetFiles(requestedName);
 
-        Assert.AreEqual("Lumina", files.ThemeName);
+        Assert.AreEqual("Full", files.ThemeName);
     }
 
     [TestMethod]

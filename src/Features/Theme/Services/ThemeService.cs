@@ -67,7 +67,7 @@ internal sealed partial class ThemeService(
     /// <inheritdoc />
     public ThemeInfoResult GetCurrentTheme()
     {
-        var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var themeName = themeConfig.CurrentValue.Name;
         var theme = themeRegistry.Resolve(themeName, ProjectPath);
         var source = GetThemeSource(theme);
         var extensions = theme is not null
@@ -123,7 +123,7 @@ internal sealed partial class ThemeService(
     /// <inheritdoc />
     public ThemeFilesResult GetFiles(string? themeName = null)
     {
-        var name = ThemeConfig.ResolveName(themeName ?? themeConfig.CurrentValue.Name);
+        var name = string.IsNullOrWhiteSpace(themeName) ? themeConfig.CurrentValue.Name : themeName;
         var theme = themeRegistry.Resolve(name, ProjectPath);
 
         if (theme is null)
@@ -160,13 +160,13 @@ internal sealed partial class ThemeService(
             return new ThemeUpdateResult
             {
                 Success = false,
-                ThemeName = ThemeConfig.ResolveName(request.ThemeName ?? themeConfig.CurrentValue.Name),
+                ThemeName = request.ThemeName ?? themeConfig.CurrentValue.Name,
                 ErrorMessage = "A photo viewer override cannot be set and cleared in the same update."
             };
         }
 
         var current = themeConfig.CurrentValue;
-        var themeName = ThemeConfig.ResolveName(request.ThemeName ?? current.Name);
+        var themeName = request.ThemeName ?? current.Name;
 
         var theme = themeRegistry.Resolve(themeName, ProjectPath);
         if (theme is null)
@@ -322,7 +322,7 @@ internal sealed partial class ThemeService(
         bool force = false,
         CancellationToken cancellationToken = default)
     {
-        var currentThemeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var currentThemeName = themeConfig.CurrentValue.Name;
         var theme = themeRegistry.Resolve(currentThemeName, ProjectPath);
 
         if (theme is null)

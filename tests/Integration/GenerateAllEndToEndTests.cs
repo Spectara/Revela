@@ -42,6 +42,35 @@ public sealed partial class GenerateAllEndToEndTests
     private const string EscapedAttribute = "1&quot; onmouseover=&quot;x";
 
     [TestMethod]
+    [DataRow(null, "en")]
+    [DataRow("", "en")]
+    [DataRow(" \t ", "en")]
+    [DataRow("de", "de")]
+    public async Task RenderAsync_SiteLanguage_UsesEffectiveLanguageOnGalleryAndPhotoPages(string? language, string expected)
+    {
+        using var project = TestProject.Create(builder => builder
+            .WithProjectJson(new { project = new { name = "Language" } })
+            .WithSiteJson(language is null ? new { title = "Language" } : new { title = "Language", language })
+            .AddGallery("Photos", gallery => gallery.AddRealImage("one.jpg", 800, 600)));
+        using var host = RevelaTestHost.Build(project.RootPath, services =>
+        {
+            services.AddRevelaCommands();
+            services.AddSingleton<ITheme>(new LuminaTheme());
+        });
+
+        var scan = await host.Services.GetRequiredService<IContentService>().ScanAsync();
+        var render = await host.Services.GetRequiredService<IRenderService>().RenderAsync();
+
+        Assert.IsTrue(scan.Success, scan.ErrorMessage);
+        Assert.IsTrue(render.Success, render.ErrorMessage);
+        var galleryHtml = await File.ReadAllTextAsync(Path.Combine(project.OutputPath, "photos", "index.html"));
+        var photoFile = Directory.GetFiles(Path.Combine(project.OutputPath, "photo"), "index.html", SearchOption.AllDirectories).Single();
+        var photoHtml = await File.ReadAllTextAsync(photoFile);
+        Assert.Contains($"<html lang=\"{expected}\">", galleryHtml, StringComparison.Ordinal);
+        Assert.Contains($"<html lang=\"{expected}\">", photoHtml, StringComparison.Ordinal);
+    }
+
+    [TestMethod]
     public async Task RenderAsync_LuminaEscapesTextButPreservesBodyHtml()
     {
         using var project = TestProject.Create(builder => builder
