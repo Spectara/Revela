@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.1-beta.24] - 2026-12-09
+
 ### Changed
 
 - **.NET 11 and C# 15** - Revela now targets .NET 11. The .NET tool and plugin development require the .NET 11 SDK; self-contained downloads still require no .NET installation. .NET 11 raises the minimum x64 CPU requirement to x86-64-v2 and requires LSE on Windows ARM64.
@@ -735,7 +737,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Source.OneDrive (OneDrive Shared Folder Support)
 - Commands: generate, init, clean, theme, plugins, restore
 
-[Unreleased]: https://github.com/spectara/revela/compare/v0.0.1-beta.23...HEAD
+[Unreleased]: https://github.com/spectara/revela/compare/v0.0.1-beta.24...HEAD
+[0.0.1-beta.24]: https://github.com/spectara/revela/compare/v0.0.1-beta.23...v0.0.1-beta.24
 [0.0.1-beta.23]: https://github.com/spectara/revela/compare/v0.0.1-beta.22...v0.0.1-beta.23
 [0.0.1-beta.22]: https://github.com/spectara/revela/compare/v0.0.1-beta.21...v0.0.1-beta.22
 [0.0.1-beta.21]: https://github.com/spectara/revela/compare/v0.0.1-beta.20...v0.0.1-beta.21
