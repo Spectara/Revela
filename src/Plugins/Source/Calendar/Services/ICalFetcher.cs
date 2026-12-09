@@ -13,7 +13,14 @@ internal sealed partial class ICalFetcher(
 {
     internal const long MaxFeedBytes = 10 * 1024 * 1024;
 
-    public async Task<long> FetchAsync(string url, string outputPath, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Downloads the feed at <paramref name="url"/> to <paramref name="outputPath"/> below <paramref name="sourceDirectory"/>.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="sourceDirectory"/> is the trust boundary: links below it are rejected,
+    /// links in its ancestors are allowed.
+    /// </remarks>
+    public async Task<long> FetchAsync(string url, string sourceDirectory, string outputPath, CancellationToken cancellationToken = default)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || !UrlSafety.IsSafeOutboundUrl(uri, allowHttp: true))
@@ -37,11 +44,11 @@ internal sealed partial class ICalFetcher(
         var destination = Path.GetFullPath(outputPath);
         var destinationDirectory = Path.GetDirectoryName(destination) ?? throw new InvalidOperationException("The calendar output directory could not be determined.");
         timeout.Token.ThrowIfCancellationRequested();
-        ValidateNoReparsePoints(destinationDirectory);
+        ValidateNoReparsePoints(sourceDirectory, destinationDirectory);
         Directory.CreateDirectory(destinationDirectory);
 
         var temporaryPath = Path.Combine(destinationDirectory, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
-        ValidateAtomicTarget(destination, temporaryPath);
+        ValidateAtomicTarget(sourceDirectory, destination, temporaryPath);
 
         try
         {
@@ -62,7 +69,7 @@ internal sealed partial class ICalFetcher(
             }
 
             timeout.Token.ThrowIfCancellationRequested();
-            ValidateAtomicTarget(destination, temporaryPath);
+            ValidateAtomicTarget(sourceDirectory, destination, temporaryPath);
             File.Move(temporaryPath, destination, overwrite: true);
             LogFetched(outputPath, bytesWritten);
             return bytesWritten;
@@ -117,7 +124,7 @@ internal sealed partial class ICalFetcher(
         }
     }
 
-    private static void ValidateAtomicTarget(string destinationPath, string temporaryPath)
+    private static void ValidateAtomicTarget(string sourceDirectory, string destinationPath, string temporaryPath)
     {
         var destinationFull = Path.GetFullPath(destinationPath);
         var temporaryFull = Path.GetFullPath(temporaryPath);
@@ -135,8 +142,8 @@ internal sealed partial class ICalFetcher(
             throw new InvalidOperationException("Calendar download temporary files must stay beside their destination.");
         }
 
-        ValidateNoReparsePoints(destinationFull);
-        ValidateNoReparsePoints(temporaryFull);
+        ValidateNoReparsePoints(sourceDirectory, destinationFull);
+        ValidateNoReparsePoints(sourceDirectory, temporaryFull);
 
         if (Directory.Exists(destinationFull))
         {
@@ -144,10 +151,14 @@ internal sealed partial class ICalFetcher(
         }
     }
 
-    private static void ValidateNoReparsePoints(string path)
+    private static void ValidateNoReparsePoints(string sourceDirectory, string path)
     {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceDirectory));
         var candidate = Path.GetFullPath(path);
-        while (true)
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        while (!string.Equals(candidate, root, comparison))
         {
             var attributes = GetPathAttributes(candidate);
             if ((attributes & FileAttributes.ReparsePoint) != 0)
@@ -158,7 +169,7 @@ internal sealed partial class ICalFetcher(
             var parent = Path.GetDirectoryName(candidate);
             if (string.IsNullOrEmpty(parent) || string.Equals(parent, candidate, StringComparison.Ordinal))
             {
-                break;
+                throw new InvalidOperationException("Calendar output must remain under the source directory.");
             }
 
             candidate = parent;

@@ -355,8 +355,8 @@ internal sealed partial class CalendarGenerateStep(
             throw new InvalidOperationException("Calendar JSON file names must stay page-safe and use the .json extension.");
         }
 
-        ValidateNoReparsePoints(outputFull);
-        ValidateNoReparsePoints(temporaryFull);
+        ValidateNoReparsePoints(projectPath, outputFull);
+        ValidateNoReparsePoints(projectPath, temporaryFull);
 
         if (Directory.Exists(outputFull))
         {
@@ -364,10 +364,21 @@ internal sealed partial class CalendarGenerateStep(
         }
     }
 
-    private static void ValidateNoReparsePoints(string path)
+    /// <summary>
+    /// Rejects links between <paramref name="projectPath"/> (exclusive) and <paramref name="path"/> (inclusive).
+    /// </summary>
+    /// <remarks>
+    /// The project directory is the trust boundary: its ancestors may be links, such as
+    /// <c>/var</c> on macOS or a linked home directory.
+    /// </remarks>
+    private static void ValidateNoReparsePoints(string projectPath, string path)
     {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectPath));
         var candidate = Path.GetFullPath(path);
-        while (true)
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        while (!string.Equals(candidate, root, comparison))
         {
             var attributes = GetPathAttributes(candidate);
             if ((attributes & FileAttributes.ReparsePoint) != 0)
@@ -378,7 +389,7 @@ internal sealed partial class CalendarGenerateStep(
             var parent = Path.GetDirectoryName(candidate);
             if (string.IsNullOrEmpty(parent) || string.Equals(parent, candidate, StringComparison.Ordinal))
             {
-                break;
+                throw new InvalidOperationException("Calendar JSON output must remain under the project directory.");
             }
 
             candidate = parent;

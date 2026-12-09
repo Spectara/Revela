@@ -270,6 +270,49 @@ public sealed class CalendarGenerateStepTests
     }
 
     [TestMethod]
+    public async Task ExecuteAsync_ProjectUnderLinkedAncestor_WritesJson()
+    {
+        using var project = TestProject.Create();
+        var link = Path.Combine(Path.GetTempPath(), $"revela-link-{Guid.NewGuid():N}");
+        DirectoryLinkTestHelper.Create(link, Path.GetDirectoryName(project.RootPath)!);
+        try
+        {
+            var step = CreateStep(project, EmptyCalendar, projectRoot: Path.Combine(link, Path.GetFileName(project.RootPath)));
+
+            var result = await ((IPipelineStep)step).ExecuteAsync();
+
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+            Assert.AreNotEqual(SentinelJson, await File.ReadAllTextAsync(GetCalendarJsonPath(project)));
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_LinkedCachePageDirectory_ThrowsWithoutWritingOutside()
+    {
+        using var project = TestProject.Create();
+        var step = CreateStep(project, EmptyCalendar);
+        var pageCache = Path.GetDirectoryName(GetCalendarJsonPath(project))!;
+        Directory.Delete(pageCache, recursive: true);
+        var outside = Path.Combine(project.RootPath, "outside");
+        Directory.CreateDirectory(outside);
+        DirectoryLinkTestHelper.Create(pageCache, outside);
+        try
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await ((IPipelineStep)step).ExecuteAsync());
+
+            Assert.IsEmpty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(pageCache);
+        }
+    }
+
+    [TestMethod]
     public async Task ExecuteAsync_TimeProvider_DeterminesFirstMonthAndToday()
     {
         using var project = TestProject.Create();
@@ -350,7 +393,8 @@ public sealed class CalendarGenerateStepTests
         string dataFileName = "calendar.json",
         TimeProvider? timeProvider = null,
         IOptionsMonitor<SiteCoreConfig>? siteCoreConfig = null,
-        string? locale = "de-DE")
+        string? locale = "de-DE",
+        string? projectRoot = null)
     {
         var pageDirectory = Path.Combine(project.SourcePath, PagePath);
         Directory.CreateDirectory(pageDirectory);
@@ -382,8 +426,9 @@ public sealed class CalendarGenerateStepTests
                 Images = new Dictionary<string, ImageContent>()
             }
             : null);
+        var root = projectRoot ?? project.RootPath;
         var pathResolver = Substitute.For<IPathResolver>();
-        pathResolver.SourcePath.Returns(project.SourcePath);
+        pathResolver.SourcePath.Returns(Path.Combine(root, "source"));
 
         if (artifactLifecycle is null)
         {
@@ -392,7 +437,7 @@ public sealed class CalendarGenerateStepTests
                 .Returns(OperationResult.Ok());
         }
 
-        var projectEnvironment = Options.Create(new ProjectEnvironment { Path = project.RootPath });
+        var projectEnvironment = Options.Create(new ProjectEnvironment { Path = root });
         var siteOptions = siteCoreConfig ?? Substitute.For<IOptionsMonitor<SiteCoreConfig>>();
         siteOptions.CurrentValue.Returns(siteCoreConfig is null ? new SiteCoreConfig { Language = "en" } : siteCoreConfig.CurrentValue);
         return new CalendarGenerateStep(

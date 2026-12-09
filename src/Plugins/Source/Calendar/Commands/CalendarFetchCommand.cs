@@ -140,7 +140,7 @@ internal sealed partial class CalendarFetchCommand(
             try
             {
                 var outputPath = ResolveOutputPath(sourcePath, feedConfig.Output);
-                var bytes = await fetcher.FetchAsync(feedConfig.Url, outputPath, cancellationToken);
+                var bytes = await fetcher.FetchAsync(feedConfig.Url, sourcePath, outputPath, cancellationToken);
                 totalBytes += bytes;
                 fetchedCount++;
                 AnsiConsole.MarkupLine($"{OutputMarkers.Success} [cyan]{Markup.Escape(name)}[/] → {Markup.Escape(feedConfig.Output)}");

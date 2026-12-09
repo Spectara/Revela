@@ -48,7 +48,7 @@ public sealed class SourceCalendarHttpTests
         using var provider = services.BuildServiceProvider();
 
         await provider.GetRequiredService<ICalFetcher>().FetchAsync(
-            "https://example.com/calendar.ics", Path.Combine(project.SourcePath, "bookings.ics"));
+            "https://example.com/calendar.ics", project.SourcePath, Path.Combine(project.SourcePath, "bookings.ics"));
 
         Assert.AreEqual("Revela/0.0.1-beta.21 (Static Site Generator)", handler.LastUserAgent);
     }
@@ -66,7 +66,7 @@ public sealed class SourceCalendarHttpTests
         using var provider = services.BuildServiceProvider();
 
         await provider.GetRequiredService<ICalFetcher>().FetchAsync(
-            "https://example.com/path-credential/calendar.ics?token=query-credential", Path.Combine(project.SourcePath, "bookings.ics"));
+            "https://example.com/path-credential/calendar.ics?token=query-credential", project.SourcePath, Path.Combine(project.SourcePath, "bookings.ics"));
 
         var logs = string.Join('\n', capture.Entries);
         Assert.Contains("example.com", logs, StringComparison.Ordinal);
