@@ -58,6 +58,20 @@ public sealed class SiteCoreConfigTests
     }
 
     [TestMethod]
+    [DataRow("")]
+    [DataRow(" \t ")]
+    public void SiteCoreConfig_BlankLanguage_UsesEnglishDefault(string language)
+    {
+        using var project = TestProject.Create(p => p
+            .WithSiteJson(new { title = "My Portfolio", language }));
+        using var host = RevelaTestHost.Build(project.RootPath);
+
+        var config = host.Services.GetRequiredService<IOptions<SiteCoreConfig>>().Value;
+
+        Assert.AreEqual("en", config.Language);
+    }
+
+    [TestMethod]
     public void SiteCoreConfig_MissingTitle_DoesNotThrowOnAccess()
     {
         // Regression guard for the new-project wizard crash: site.json is written

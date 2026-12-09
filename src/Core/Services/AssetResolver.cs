@@ -38,13 +38,13 @@ public sealed partial class AssetResolver(ILogger<AssetResolver> logger) : IAsse
         ".js", ".mjs"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    private readonly Dictionary<string, ResolvedEntry> assets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ResolvedEntry> assets = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly List<string> styleSheetOrder = [];
     private readonly List<string> scriptOrder = [];
 
     // Asset key -> declared scope tokens (lowercased). Assets without a declaration
     // remain available for copying and inspection but are not linked on scoped pages.
-    private readonly Dictionary<string, string[]> assetScopes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string[]> assetScopes = [with(StringComparer.OrdinalIgnoreCase)];
 
     private const string AllScope = "all";
 

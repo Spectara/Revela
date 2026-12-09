@@ -130,6 +130,20 @@ public sealed class InstallCommandRegistrationTests
     }
 
     [TestMethod]
+    public async Task PluginInstall_Failed_ReportsFailure()
+    {
+        var fixture = CreateFixture(insideProject: false);
+        fixture.Installer.InstallAsync(PluginId, PackageIds.PluginPackageType, null, null, Arg.Any<CancellationToken>())
+            .Returns(new PackageInstallFailed());
+
+        var (exitCode, output) = await InvokeWithOutputAsync(fixture.PluginInstall(), ["Fixture"]);
+
+        Assert.AreEqual(1, exitCode);
+        Assert.Contains($"Failed to install plugin {PluginId}", output, StringComparison.Ordinal);
+        await fixture.GlobalConfig.DidNotReceive().AddPackageAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
     public async Task PluginUninstall_InsideProject_RemovesDeclarationOnlyFromProjectJson()
     {
         var fixture = CreateFixture(insideProject: true);
@@ -242,10 +256,10 @@ public sealed class InstallCommandRegistrationTests
     }
 
     private static PackageInstallResult Installed(string id, string version, string packageType) =>
-        new(PackageInstallStatus.Installed, new InstalledPackage(id, version, [packageType]));
+        new PackageInstalled(new InstalledPackage(id, version, [packageType]));
 
     private static PackageInstallResult WrongType(string id, string declaredPackageType) =>
-        new(PackageInstallStatus.WrongPackageType, new InstalledPackage(id, "1.0.0", [declaredPackageType]));
+        new PackageWrongPackageType(new InstalledPackage(id, "1.0.0", [declaredPackageType]));
 
     private static string? DeclaredVersion(JsonObject patch, string packageId) =>
         patch["dependencies"]?["packages"]?[packageId]?.GetValue<string>();

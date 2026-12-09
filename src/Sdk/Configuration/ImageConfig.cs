@@ -8,7 +8,7 @@ namespace Spectara.Revela.Sdk.Configuration;
 /// <remarks>
 /// <para>
 /// Controls image output formats and quality settings.
-/// Sizes are defined by the theme (see <see cref="ThemeImagesConfig"/>).
+/// Sizes are defined by the theme in <c>Configuration/images.json</c>.
 /// </para>
 /// <para>
 /// Format quality is 1-100. Set to 0 to disable a format.

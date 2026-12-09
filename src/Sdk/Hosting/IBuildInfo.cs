@@ -37,7 +37,7 @@ public interface IBuildInfo
     /// </summary>
     string InformationalVersion { get; }
 
-    /// <summary>.NET runtime description, e.g. <c>".NET 10.0.4"</c>.</summary>
+    /// <summary>.NET runtime description, e.g. <c>".NET 11.0.0"</c>.</summary>
     string Framework { get; }
 
     /// <summary>Build configuration: <c>"Debug"</c> or <c>"Release"</c>.</summary>
@@ -51,7 +51,7 @@ public interface IBuildInfo
     /// and the first line of <c>revela info</c>.
     /// </summary>
     /// <example>
-    /// <c>revela 1.0.0 (.NET 10.0.4) — Standalone edition</c>
+    /// <c>revela 1.0.0 (.NET 11.0.0) — Standalone edition</c>
     /// </example>
     string FormatVersionLine();
 }

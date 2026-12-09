@@ -27,7 +27,7 @@ namespace Spectara.Revela.Features.Generate.Filtering;
 /// on strings, <c>contains</c> is a substring test.
 /// </para>
 /// </remarks>
-internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
+internal sealed class FilterExpressionBuilder
 {
     private readonly ParameterExpression parameter;
     private readonly string source;
@@ -73,7 +73,7 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
     /// <returns>A compiled predicate for filtering images.</returns>
     public Expression<Func<ImageContent, bool>> Build(FilterNode ast)
     {
-        var body = ast.Accept(this);
+        var body = BuildNode(ast);
 
         // Ensure result is boolean
         if (body.Type != typeof(bool))
@@ -84,11 +84,20 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
         return Expression.Lambda<Func<ImageContent, bool>>(body, parameter);
     }
 
-    /// <inheritdoc />
-    public Expression Visit(BinaryNode node)
+    private Expression BuildNode(FilterNode node) => node switch
     {
-        var left = node.Left.Accept(this);
-        var right = node.Right.Accept(this);
+        BinaryNode binary => BuildBinary(binary),
+        UnaryNode unary => BuildUnary(unary),
+        CallNode call => BuildCall(call),
+        PropertyNode property => BuildPropertyAccess(property.Path, property.Position),
+        ConstantNode constant => Expression.Constant(constant.Value, constant.Value?.GetType() ?? typeof(object)),
+        null => throw new ArgumentNullException(nameof(node))
+    };
+
+    private Expression BuildBinary(BinaryNode node)
+    {
+        var left = BuildNode(node.Left);
+        var right = BuildNode(node.Right);
 
         // Handle logical operators
         if (node.Operator is BinaryOperator.And or BinaryOperator.Or)
@@ -126,10 +135,9 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
         };
     }
 
-    /// <inheritdoc />
-    public Expression Visit(UnaryNode node)
+    private Expression BuildUnary(UnaryNode node)
     {
-        var operand = node.Operand.Accept(this);
+        var operand = BuildNode(node.Operand);
 
         if (operand.Type != typeof(bool))
         {
@@ -139,8 +147,7 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
         return Expression.Not(operand);
     }
 
-    /// <inheritdoc />
-    public Expression Visit(CallNode node)
+    private Expression BuildCall(CallNode node)
     {
         if (!Functions.TryGetValue(node.FunctionName, out var builder))
         {
@@ -149,12 +156,6 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
 
         return builder(this, node);
     }
-
-    /// <inheritdoc />
-    public Expression Visit(PropertyNode node) => BuildPropertyAccess(node.Path, node.Position);
-
-    /// <inheritdoc />
-    public Expression Visit(ConstantNode node) => Expression.Constant(node.Value, node.Value?.GetType() ?? typeof(object));
 
     [UnconditionalSuppressMessage(
         "Trimming",
@@ -273,7 +274,7 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
             throw CreateError($"'{node.FunctionName}' function requires exactly 1 argument", node.Position);
         }
 
-        var dateExpr = node.Arguments[0].Accept(this);
+        var dateExpr = BuildNode(node.Arguments[0]);
 
         // Handle DateTime? by unwrapping the underlying value
         if (dateExpr.Type == typeof(DateTime?))
@@ -309,8 +310,8 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
             throw CreateError($"'{node.FunctionName}' function requires exactly 2 arguments", node.Position);
         }
 
-        var stringExpr = node.Arguments[0].Accept(this);
-        var searchExpr = node.Arguments[1].Accept(this);
+        var stringExpr = BuildNode(node.Arguments[0]);
+        var searchExpr = BuildNode(node.Arguments[1]);
 
         if (searchExpr.Type != typeof(string))
         {
@@ -349,7 +350,7 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
             throw CreateError($"'{node.FunctionName}' function requires exactly 1 argument", node.Position);
         }
 
-        var stringExpr = node.Arguments[0].Accept(this);
+        var stringExpr = BuildNode(node.Arguments[0]);
 
         if (stringExpr.Type != typeof(string))
         {
@@ -373,7 +374,7 @@ internal sealed class FilterExpressionBuilder : IFilterNodeVisitor<Expression>
             throw CreateError($"'{node.FunctionName}' function requires exactly 1 argument", node.Position);
         }
 
-        var stringExpr = node.Arguments[0].Accept(this);
+        var stringExpr = BuildNode(node.Arguments[0]);
 
         if (stringExpr.Type != typeof(string))
         {

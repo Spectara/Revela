@@ -77,7 +77,7 @@ internal sealed partial class ContentService(
             // cannot resolve image sizes (imageSizesProvider.GetSizes() would throw).
             // Fail early with the same actionable message the pages step reports
             // instead of leaking a raw stack trace through the generic catch below.
-            var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+            var themeName = themeConfig.CurrentValue.Name;
             var theme = themeRegistry.Resolve(themeName, projectEnvironment.Value.Path);
             if (theme is null)
             {
@@ -112,7 +112,7 @@ internal sealed partial class ContentService(
             if (scanConfigChanged && manifestRepository.Images.Count > 0)
             {
                 LogScanConfigChanged(logger);
-                existingImages = new Dictionary<string, ImageContent>(StringComparer.OrdinalIgnoreCase);
+                existingImages = [with(StringComparer.OrdinalIgnoreCase)];
             }
             else
             {
@@ -335,6 +335,10 @@ internal sealed partial class ContentService(
                             ImagesFound = current
                         });
                     }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {

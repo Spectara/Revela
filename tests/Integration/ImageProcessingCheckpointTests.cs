@@ -138,6 +138,35 @@ public sealed class ImageProcessingCheckpointTests
         }
     }
 
+    [TestMethod]
+    public async Task ProcessAsync_LinkedImageOutput_RejectsWithoutWritingOutside()
+    {
+        using var project = CreateProject(imageCount: 1);
+        var outside = Directory.CreateTempSubdirectory("revela-images-outside-").FullName;
+        var imagesLink = Path.Combine(project.OutputPath, "images");
+        Directory.CreateDirectory(project.OutputPath);
+        try
+        {
+            DirectoryLinkTestHelper.Create(imagesLink, outside);
+            using var host = BuildHost(project, new ScriptedProcessor(_ => { }));
+            await ScanAsync(host);
+
+            var result = await host.Services.GetRequiredService<IImageService>().ProcessAsync(new ProcessImagesOptions());
+
+            Assert.IsFalse(result.Success);
+            Assert.IsEmpty(Directory.EnumerateFileSystemEntries(outside));
+        }
+        catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Assert.Inconclusive($"Cannot create a directory link in this test environment: {exception.Message}");
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(imagesLink);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private static TestProject CreateProject(int imageCount)
     {
         var project = TestProject.Create(p => p

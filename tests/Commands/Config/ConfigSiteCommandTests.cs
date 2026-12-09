@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -11,8 +10,6 @@ using Spectara.Revela.Core.Services;
 using Spectara.Revela.Sdk.Abstractions;
 using Spectara.Revela.Sdk.Hosting;
 using Spectara.Revela.Tests.Shared.Fixtures;
-using Spectre.Console;
-using Spectre.Console.Rendering;
 
 namespace Spectara.Revela.Tests.Commands.Config;
 
@@ -119,66 +116,8 @@ public sealed class ConfigSiteCommandTests
         });
     }
 
-    private static async Task<(int ExitCode, string Output)> RunAsync(IHost host, string input)
-    {
-        using var writer = new StringWriter(CultureInfo.InvariantCulture);
-        var inner = AnsiConsole.Create(new AnsiConsoleSettings
-        {
-            Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
-            Ansi = AnsiSupport.No,
-            ColorSystem = ColorSystemSupport.NoColors,
-            Interactive = InteractionSupport.Yes,
-            Out = new AnsiConsoleOutput(writer),
-        });
-        inner.Profile.Width = 200;
-        var keys = input.Select(c => c == '\r'
-            ? new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)
-            : new ConsoleKeyInfo(c, ConsoleKey.NoName, false, false, false));
-        var originalConsole = AnsiConsole.Console;
-        AnsiConsole.Console = new ScriptedConsole(inner, keys);
-
-        try
-        {
-            var command = host.Services.GetRequiredService<ConfigSiteCommand>();
-            var exitCode = await command.ExecuteAsync(CancellationToken.None);
-            return (exitCode, writer.ToString());
-        }
-        finally
-        {
-            AnsiConsole.Console = originalConsole;
-        }
-    }
-
-    /// <summary>
-    /// Console that renders through a real Spectre console; prompts read scripted keys and
-    /// then Enter (accept default) once the script is exhausted.
-    /// </summary>
-    private sealed class ScriptedConsole(IAnsiConsole inner, IEnumerable<ConsoleKeyInfo> keys) : IAnsiConsole, IAnsiConsoleInput
-    {
-        private readonly Queue<ConsoleKeyInfo> pending = new(keys);
-
-        public Profile Profile => inner.Profile;
-
-        public IAnsiConsoleCursor Cursor => inner.Cursor;
-
-        public IAnsiConsoleInput Input => this;
-
-        public IExclusivityMode ExclusivityMode => inner.ExclusivityMode;
-
-        public RenderPipeline Pipeline => inner.Pipeline;
-
-        public void Clear(bool home) => inner.Clear(home);
-
-        public void Write(IRenderable renderable) => inner.Write(renderable);
-
-        public void WriteAnsi(Action<AnsiWriter> action) => inner.WriteAnsi(action);
-
-        public bool IsKeyAvailable() => true;
-
-        public ConsoleKeyInfo? ReadKey(bool intercept) =>
-            pending.TryDequeue(out var key) ? key : new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false);
-
-        public Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken) =>
-            Task.FromResult(ReadKey(intercept));
-    }
+    private static Task<(int ExitCode, string Output)> RunAsync(IHost host, string input) =>
+        ConsoleCapture.RunInteractiveAsync(
+            () => host.Services.GetRequiredService<ConfigSiteCommand>().ExecuteAsync(CancellationToken.None),
+            input);
 }

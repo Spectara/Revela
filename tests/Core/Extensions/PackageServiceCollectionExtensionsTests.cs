@@ -71,6 +71,26 @@ public sealed class PackageServiceCollectionExtensionsTests
         Assert.AreEqual(typeof(HostMarker), marker.ImplementationType);
     }
 
+    [TestMethod]
+    public void AddPackages_RequiredPluginConfigureServicesThrows_DependentIsNotRegistered()
+    {
+        var broken = new BrokenPlugin(_ => { });
+        var dependent = new DependentPlugin(broken.Metadata.Id);
+        var services = CreateServices();
+
+        using var loggerFactory = new RecordingLoggerFactory();
+        services.AddPackages(
+            new FixedPackageSource(dependent, broken),
+            ["generate"],
+            loggerFactory);
+
+        using var provider = services.BuildServiceProvider();
+        Assert.IsEmpty(provider.GetServices<IPlugin>());
+        Assert.IsEmpty(provider.GetRequiredService<IPackageContext>().Plugins);
+        Assert.IsNull(provider.GetService<DependentService>());
+        Assert.IsFalse(services.Any(d => d.ServiceType == typeof(DependentService)));
+    }
+
     private static ServiceCollection CreateServices()
     {
         var services = new ServiceCollection();
@@ -87,6 +107,8 @@ public sealed class PackageServiceCollectionExtensionsTests
     private sealed class HealthyService;
 
     private sealed class BrokenService;
+
+    private sealed class DependentService;
 
     private sealed class HealthyPlugin(Action<IServiceCollection>? configure = null) : IPlugin
     {
@@ -124,6 +146,21 @@ public sealed class PackageServiceCollectionExtensionsTests
             beforeFailing(services);
             throw new InvalidOperationException(FailureReason);
         }
+    }
+
+    private sealed class DependentPlugin(string requiredPackageId) : IPlugin
+    {
+        public PackageMetadata Metadata { get; } = new()
+        {
+            Id = "Tests.Dependent",
+            Name = "Dependent Plugin",
+            Version = "1.0.0",
+            Description = "Test fixture",
+            RequiredPackages = [requiredPackageId]
+        };
+
+        public void ConfigureServices(IServiceCollection services) =>
+            services.AddSingleton<DependentService>();
     }
 
     private sealed class FixedPackageSource(params IPlugin[] plugins) : IPackageSource

@@ -98,10 +98,12 @@ the packaged SDK. Lumina comes from its release package, not an injected loose D
 
 `-SkipTests` is Build-only and skips unit tests, not the modular suite. Build mode
 is a local opt-in check; CI no longer runs it on every change.
-`-IncludeOneDrive` adds a real network download and requires a valid share; it is
-optional and unavailable for Standalone. Local package/SDK dependency restores
-may also need network access; omitting OneDrive is not a guarantee of an entirely
-network-free run.
+For the opt-in OneDrive release check, run `.\scripts\test-release.ps1 -IncludeOneDrive`.
+It requires network access and a valid share. It syncs into a fresh project,
+requires at least one nonempty downloaded file, and verifies the home page,
+theme CSS and image variants generated from that source. This check is not
+available for Standalone. Local package/SDK dependency restores may also need
+network access; omitting OneDrive is not a guarantee of an entirely network-free run.
 
 ### Test Existing Release Artifacts
 

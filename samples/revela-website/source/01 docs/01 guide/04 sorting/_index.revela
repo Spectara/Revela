@@ -37,6 +37,8 @@ Configure sorting in `project.json`:
 | `images.direction` | Image sort direction: `asc` or `desc` | `desc` |
 | `images.fallback` | Field used to order photos that have no value for `images.field` | `filename` |
 
+Missing, empty or whitespace-only `images.field` and `images.fallback` values use their defaults.
+
 The same image sort applies to folder galleries, filter galleries and `[[gallery]]` blocks without their own `| sort` clause.
 
 ### Photos Without a Value

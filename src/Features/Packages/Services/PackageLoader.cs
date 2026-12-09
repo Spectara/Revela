@@ -16,7 +16,7 @@ internal sealed partial class PackageLoader(
     PackageOptions options,
     ILogger<PackageLoader> logger)
 {
-    private readonly HashSet<string> loadedAssemblyPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> loadedAssemblyPaths = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly List<LoadedPluginInfo> loadedPlugins = [];
     private readonly List<LoadedThemeInfo> loadedThemes = [];
     private readonly List<AssemblyLoadContext> pluginContexts = [];

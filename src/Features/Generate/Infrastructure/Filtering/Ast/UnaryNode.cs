@@ -23,8 +23,5 @@ internal sealed class UnaryNode : FilterNode
     /// Gets the operand.
     /// </summary>
     public required FilterNode Operand { get; init; }
-
-    /// <inheritdoc />
-    public override TResult Accept<TResult>(IFilterNodeVisitor<TResult> visitor) => visitor.Visit(this);
 }
 

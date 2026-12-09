@@ -3,6 +3,7 @@ using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Spectara.Revela.Plugins.Source.Calendar.Services;
+using Spectara.Revela.Tests.Shared.Fixtures;
 
 namespace Spectara.Revela.Tests.Plugins.Source.Calendar;
 
@@ -34,7 +35,7 @@ public sealed class ICalFetcherTests : IDisposable
         var outputPath = Path.Combine(tempDir, "test", "bookings.ics");
 
         // Act
-        var bytes = await fetcher.FetchAsync("https://example.com/calendar.ics", outputPath);
+        var bytes = await fetcher.FetchAsync("https://example.com/calendar.ics", tempDir, outputPath);
 
         // Assert
         Assert.IsTrue(File.Exists(outputPath));
@@ -55,7 +56,7 @@ public sealed class ICalFetcherTests : IDisposable
 
         // Act & Assert
         await Assert.ThrowsExactlyAsync<HttpRequestException>(
-            () => fetcher.FetchAsync("https://example.com/missing.ics", outputPath));
+            () => fetcher.FetchAsync("https://example.com/missing.ics", tempDir, outputPath));
 
         Assert.IsFalse(File.Exists(outputPath));
     }
@@ -74,11 +75,11 @@ public sealed class ICalFetcherTests : IDisposable
 
         if (cancel)
         {
-            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fetcher.FetchAsync("https://example.com/calendar.ics", outputPath));
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fetcher.FetchAsync("https://example.com/calendar.ics", tempDir, outputPath));
         }
         else
         {
-            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => fetcher.FetchAsync("https://example.com/calendar.ics", outputPath));
+            await Assert.ThrowsExactlyAsync<HttpRequestException>(() => fetcher.FetchAsync("https://example.com/calendar.ics", tempDir, outputPath));
         }
 
         Assert.AreEqual(SampleIcal, await File.ReadAllTextAsync(outputPath));
@@ -94,7 +95,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var handler = new MockHttpMessageHandler(SampleIcal, HttpStatusCode.OK);
         using var client = new HttpClient(handler);
 
-        var length = await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath);
+        var length = await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath);
 
         Assert.AreEqual(SampleIcal, await File.ReadAllTextAsync(outputPath));
         Assert.AreEqual(new FileInfo(outputPath).Length, length);
@@ -108,7 +109,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("http://127.0.0.1/private-token", Path.Combine(tempDir, "bookings.ics")));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("http://127.0.0.1/private-token", tempDir, Path.Combine(tempDir, "bookings.ics")));
 
         Assert.DoesNotContain("private-token", exception.Message, StringComparison.Ordinal);
         Assert.IsFalse(Directory.Exists(tempDir));
@@ -127,7 +128,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath));
 
         Assert.HasCount(1, handler.Requests);
         Assert.DoesNotContain("private-token", error.Message, StringComparison.Ordinal);
@@ -146,7 +147,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath, cancellation.Token));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath, cancellation.Token));
 
         Assert.AreEqual(SampleIcal, await File.ReadAllTextAsync(outputPath));
         Assert.HasCount(1, Directory.GetFiles(tempDir));
@@ -160,7 +161,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
         var outputPath = Path.Combine(tempDir, "bookings.ics");
 
-        await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", outputPath);
+        await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", tempDir, outputPath);
 
         Assert.HasCount(2, handler.Requests);
         Assert.AreEqual(new Uri("https://example.com/calendar-final.ics"), handler.Requests[1]);
@@ -174,7 +175,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", Path.Combine(tempDir, "bookings.ics")));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", tempDir, Path.Combine(tempDir, "bookings.ics")));
 
         Assert.HasCount(6, handler.Requests);
         Assert.IsFalse(Directory.Exists(tempDir));
@@ -197,7 +198,7 @@ public sealed class ICalFetcherTests : IDisposable
         try
         {
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
-                new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath, cancellation.Token));
+                new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath, cancellation.Token));
 
             Assert.AreEqual(SampleIcal, await File.ReadAllTextAsync(outputPath));
             Assert.HasCount(1, Directory.GetFiles(tempDir, "*.tmp"));
@@ -222,7 +223,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(100) };
 
         await Assert.ThrowsExactlyAsync<TaskCanceledException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath));
 
         Assert.IsTrue(handler.Content.Started);
         Assert.AreEqual(SampleIcal, await File.ReadAllTextAsync(outputPath));
@@ -238,7 +239,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", Path.Combine(tempDir, "bookings.ics")));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/start", tempDir, Path.Combine(tempDir, "bookings.ics")));
 
         Assert.DoesNotContain("private-token", error.ToString(), StringComparison.Ordinal);
         Assert.IsFalse(Directory.Exists(tempDir));
@@ -255,7 +256,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath));
 
         Assert.AreEqual(HttpRequestError.ConfigurationLimitExceeded, error.HttpRequestError);
         Assert.Contains("10 MB", error.Message);
@@ -271,7 +272,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
 
         var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() =>
-            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", Path.Combine(tempDir, "bookings.ics")));
+            new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, Path.Combine(tempDir, "bookings.ics")));
 
         Assert.AreEqual(HttpRequestError.ConfigurationLimitExceeded, error.HttpRequestError);
         Assert.AreEqual(0L, content.BytesWritten);
@@ -286,7 +287,7 @@ public sealed class ICalFetcherTests : IDisposable
         using var client = new HttpClient(handler);
         var outputPath = Path.Combine(tempDir, "bookings.ics");
 
-        var bytes = await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", outputPath);
+        var bytes = await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync("https://example.com/calendar.ics", tempDir, outputPath);
 
         Assert.AreEqual(ICalFetcher.MaxFeedBytes, bytes);
         Assert.AreEqual(ICalFetcher.MaxFeedBytes, new FileInfo(outputPath).Length);
@@ -302,10 +303,60 @@ public sealed class ICalFetcherTests : IDisposable
         var outputPath = Path.Combine(tempDir, "deep", "nested", "path", "bookings.ics");
 
         // Act
-        await fetcher.FetchAsync("https://example.com/calendar.ics", outputPath);
+        await fetcher.FetchAsync("https://example.com/calendar.ics", tempDir, outputPath);
 
         // Assert
         Assert.IsTrue(File.Exists(outputPath));
+    }
+
+    [TestMethod]
+    public async Task FetchAsync_SourceUnderLinkedAncestor_WritesFile()
+    {
+        var target = Path.Combine(tempDir, "target");
+        Directory.CreateDirectory(target);
+        var link = Path.Combine(tempDir, "linked-ancestor");
+        DirectoryLinkTestHelper.Create(link, target);
+        try
+        {
+            using var handler = new MockHttpMessageHandler(SampleIcal, HttpStatusCode.OK);
+            using var client = new HttpClient(handler);
+            var sourceDirectory = Path.Combine(link, "source");
+
+            await new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync(
+                "https://example.com/calendar.ics", sourceDirectory, Path.Combine(sourceDirectory, "feeds", "bookings.ics"));
+
+            Assert.IsTrue(File.Exists(Path.Combine(target, "source", "feeds", "bookings.ics")));
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public async Task FetchAsync_LinkBelowSource_ThrowsWithoutWritingOutside()
+    {
+        var sourceDirectory = Path.Combine(tempDir, "source");
+        var outside = Path.Combine(tempDir, "outside");
+        Directory.CreateDirectory(sourceDirectory);
+        Directory.CreateDirectory(outside);
+        var link = Path.Combine(sourceDirectory, "feeds");
+        DirectoryLinkTestHelper.Create(link, outside);
+        try
+        {
+            using var handler = new MockHttpMessageHandler(SampleIcal, HttpStatusCode.OK);
+            using var client = new HttpClient(handler);
+
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                new ICalFetcher(client, NullLogger<ICalFetcher>.Instance).FetchAsync(
+                    "https://example.com/calendar.ics", sourceDirectory, Path.Combine(link, "bookings.ics")));
+
+            Assert.IsEmpty(Directory.GetFileSystemEntries(outside));
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(link);
+        }
     }
 
     public void Dispose()

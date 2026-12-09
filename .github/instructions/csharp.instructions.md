@@ -14,7 +14,7 @@ These rules apply to every `.cs` file. They are enforced by `.editorconfig` (war
 - **Interfaces:** `I` prefix (`IMyService`).
 - **No public/protected fields** — properties only.
 
-## Modern C# (use the newest available — C# 14 on .NET 10)
+## Modern C# (use the newest available — C# 15 on .NET 11)
 - **File-scoped namespaces** always (`namespace Spectara.Revela.X;`).
 - **Primary constructors** for DI.
 - **`var` everywhere** — never spell out the type.
@@ -27,6 +27,17 @@ These rules apply to every `.cs` file. They are enforced by `.editorconfig` (war
 - **Frozen collections** (`FrozenDictionary`, `FrozenSet`) for static readonly lookups.
 - **No `this.` qualification.**
 - **Predefined types** (`int`, `string`) not BCL aliases (`Int32`, `String`).
+
+### C# 15 features (prefer when applicable)
+- **Collection expression arguments** — use `with(...)` to preserve a comparer or capacity, for example `[with(StringComparer.OrdinalIgnoreCase)]`.
+- **Unions** — use a union for a small, closed set of domain outcomes instead of a status plus nullable payloads. Prefer `readonly union` and meaningful sealed record case types, putting payload only on cases that need it; validate required payloads in case constructors. Match every case explicitly without `_`/`default` catch-alls. A default union has a `null` value, so handle `null` when it is possible. Public `union` declarations are value types: give them meaningful equality/operators when their case equality supports it, address CA1815 without suppressions, and account for added/removed cases as public API changes.
+  ```csharp
+  internal readonly union LookupResult(LookupResult.Found, LookupResult.Missing)
+  {
+      internal sealed record Found(Item Value);
+      internal sealed record Missing;
+  }
+  ```
 
 ### C# 14 features (prefer when applicable)
 - **`field` keyword in properties** — replaces manual backing fields when you only need to add a guard/notification:
@@ -67,8 +78,8 @@ These rules apply to every `.cs` file. They are enforced by `.editorconfig` (war
 - **`JsonSerializerOptions.AllowDuplicateProperties = false` (.NET 10)** — set explicitly for stricter JSON parsing of `project.json` / `site.json`.
 
 ## Strings & Culture
-- **`StringComparison.Ordinal`** on every `Contains`, `Replace`, `IndexOf`, `StartsWith`, `EndsWith` overload that takes a string.
-  - Exception: char overloads — use `StartsWith('-')` directly (CA1865).
+- **`StringComparison.Ordinal`** on every `Contains`, `Replace`, `IndexOf`, `StartsWith`, and `EndsWith` overload that accepts it, including char overloads.
+  - Prefer the char overload for a single character, for example `StartsWith('-', StringComparison.Ordinal)` (CA1865).
 - **`CultureInfo.InvariantCulture`** for every number/date format.
 - **Simplified interpolation:** `$"{x}"` not `$"{x.ToString()}"`.
 

@@ -111,6 +111,24 @@ public sealed class ScribanTemplateEngineTests
     }
 
     [TestMethod]
+    public void FormatExifAperture_ShouldUseInvariantCulture()
+    {
+        var engine = CreateEngine();
+        var original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+
+        try
+        {
+            var result = engine.Render("{{ format_exif_aperture 2.8 }}", Model());
+            Assert.AreEqual("f/2.8", result.Trim());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [TestMethod]
     public void PageUrl_WithGallery_PrefixesBasePathToSlug()
     {
         var engine = CreateEngine();

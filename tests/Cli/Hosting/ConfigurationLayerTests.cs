@@ -106,6 +106,34 @@ public sealed class ConfigurationLayerTests
     }
 
     [TestMethod]
+    public void CreateBuilder_LoggingJson_CannotProvideDependenciesOrTrust()
+    {
+        using var project = TestProject.Create(p => p
+            .WithProjectJson(new { project = new { name = "Logging" } }));
+        File.WriteAllText(
+            Path.Combine(project.RootPath, "logging.json"),
+            /*lang=json,strict*/ """
+            {
+              "Logging": { "LogLevel": { "Spectara.Revela": "Debug" } },
+              "dependencies": {
+                "feeds": { "Injected": "https://injected.example/v3/index.json" },
+                "packages": { "Injected.Plugin": "1.0.0" }
+              }
+            }
+            """);
+
+        using var host = Build(project.RootPath, []);
+        var dependencies = host.Services.GetRequiredService<IOptions<DependenciesConfig>>().Value;
+
+        Assert.IsFalse(dependencies.Feeds.ContainsKey("Injected"));
+        Assert.IsFalse(dependencies.Packages.ContainsKey("Injected.Plugin"));
+        Assert.IsTrue(
+            host.Services.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Spectara.Revela.Tests")
+                .IsEnabled(LogLevel.Debug));
+    }
+
+    [TestMethod]
     public void CreateBuilder_NoLoggingConfiguration_DefaultsToWarning()
     {
         using var project = TestProject.Create(p => p

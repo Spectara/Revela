@@ -24,9 +24,9 @@ public interface IPackageInstaller
     /// <param name="source">Optional NuGet source override.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// <see cref="PackageInstallStatus.Installed"/> with the installed package,
-    /// <see cref="PackageInstallStatus.WrongPackageType"/> with the package's declared types (nothing written),
-    /// or <see cref="PackageInstallStatus.Failed"/>.
+    /// <see cref="PackageInstalled"/> with the installed package,
+    /// <see cref="PackageWrongPackageType"/> with the package's declared types (nothing written),
+    /// or <see cref="PackageInstallFailed"/>.
     /// </returns>
     Task<PackageInstallResult> InstallAsync(
         string packageId,

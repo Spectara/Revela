@@ -48,7 +48,7 @@ internal static class FrontMatterEvaluator
         }
 
         // Scriban requires a trailing newline after the closing marker
-        var normalizedContent = content.EndsWith('\n') ? content : content + "\n";
+        var normalizedContent = content.EndsWith('\n', StringComparison.Ordinal) ? content : content + "\n";
 
         var lexerOptions = new LexerOptions
         {

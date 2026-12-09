@@ -49,8 +49,5 @@ internal sealed class BinaryNode : FilterNode
     /// Gets the right operand.
     /// </summary>
     public required FilterNode Right { get; init; }
-
-    /// <inheritdoc />
-    public override TResult Accept<TResult>(IFilterNodeVisitor<TResult> visitor) => visitor.Visit(this);
 }
 

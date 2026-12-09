@@ -51,9 +51,9 @@ public sealed class PackageManagerPackageTypeTests
         var result = await manager.ExtractFromNuGetAsync(
             ThemeId, null, PackageIds.PluginPackageType, Repository(), targetDir, CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.WrongPackageType, result.Status);
-        Assert.IsNotNull(result.Package);
-        CollectionAssert.AreEqual(new[] { PackageIds.ThemePackageType }, result.Package.PackageTypes.ToArray());
+        Assert.IsTrue(result is PackageWrongPackageType);
+        var wrongType = (PackageWrongPackageType)result.Value!;
+        CollectionAssert.AreEqual(new[] { PackageIds.ThemePackageType }, wrongType.Package.PackageTypes.ToArray());
         Assert.IsFalse(Directory.Exists(Path.Combine(targetDir, ThemeId)));
     }
 
@@ -70,7 +70,7 @@ public sealed class PackageManagerPackageTypeTests
         var result = await manager.InstallFromNupkgAsync(
             nupkg, PackageIds.PluginPackageType, targetDir, CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.WrongPackageType, result.Status);
+        Assert.IsTrue(result is PackageWrongPackageType);
         CollectionAssert.AreEqual(new byte[] { 9 }, await File.ReadAllBytesAsync(installedDll));
     }
 
@@ -86,7 +86,7 @@ public sealed class PackageManagerPackageTypeTests
         var result = await manager.ExtractFromNuGetAsync(
             ThemeId, null, requiredPackageType, Repository(), targetDir, CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.Installed, result.Status);
+        Assert.IsTrue(result is PackageInstalled);
         Assert.IsTrue(File.Exists(Path.Combine(targetDir, ThemeId, $"{ThemeId}.dll")));
     }
 

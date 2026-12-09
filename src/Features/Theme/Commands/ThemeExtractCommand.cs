@@ -123,7 +123,7 @@ internal sealed partial class ThemeExtractCommand(
         var projectPath = projectEnvironment.Value.Path;
 
         // Get theme name from config
-        var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var themeName = themeConfig.CurrentValue.Name;
 
         // Resolve theme
         var theme = themeRegistry.Resolve(themeName, projectPath);
@@ -145,7 +145,7 @@ internal sealed partial class ThemeExtractCommand(
 
         // Normalize path
         var normalizedPath = filePath.Replace('\\', '/');
-        var isFolder = normalizedPath.EndsWith('/') || !Path.HasExtension(normalizedPath);
+        var isFolder = normalizedPath.EndsWith('/', StringComparison.Ordinal) || !Path.HasExtension(normalizedPath);
 
         // Find matching entries
         var templateEntries = templateResolver.GetAllEntries();

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Options;
 using Spectara.Revela.Core.Abstractions;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Generate.Abstractions;
 using Spectara.Revela.Features.Generate.Infrastructure;
@@ -150,6 +151,20 @@ internal sealed partial class ImageService(
             var selectionStopwatch = Stopwatch.StartNew();
 
             var outputImagesDirectory = Path.Combine(OutputPath, ImageDirectory);
+            if (!PathContainment.TryValidateContainedPath(
+                    OutputPath,
+                    outputImagesDirectory,
+                    allowContainer: false,
+                    out _,
+                    out var unsafeImagesPath))
+            {
+                return new ImageResult
+                {
+                    Success = false,
+                    ErrorMessage = $"Unsafe image output directory '{outputImagesDirectory}': {unsafeImagesPath}",
+                    Duration = stopwatch.Elapsed
+                };
+            }
 
             // Iterate over unique paths only (avoids double-counting filtered duplicates)
             foreach (var imagePath in uniqueSourcePaths)
@@ -565,11 +580,12 @@ internal sealed partial class ImageService(
     }
 
     /// <inheritdoc />
-    public async Task<Image> ProcessImageAsync(
+    public Task<Image> ProcessImageAsync(
         string inputPath,
         ImageProcessingOptions options,
         Action<VariantState, string>? onVariantProgress = null,
-        CancellationToken cancellationToken = default) => await imageProcessor.ProcessImageAsync(inputPath, options, onVariantProgress, cancellationToken);
+        CancellationToken cancellationToken = default) =>
+        imageProcessor.ProcessImageAsync(inputPath, options, onVariantProgress, cancellationToken);
 
     #region Private Helpers
 

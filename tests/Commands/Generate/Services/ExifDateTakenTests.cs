@@ -61,6 +61,17 @@ public sealed class ExifDateTakenTests : IDisposable
     }
 
     [TestMethod]
+    public async Task ReadMetadataAsync_CanceledBeforeNativeRead_ThrowsCancellation()
+    {
+        var path = Path.Combine(directory, "not-read.jpg");
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            () => CreateProcessor().ReadMetadataAsync(path, cancellation.Token));
+    }
+
+    [TestMethod]
     public void ManifestJson_UnspecifiedDateTaken_RoundTripsWithoutUtcDesignator()
     {
         var image = new ImageContent

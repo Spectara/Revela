@@ -9,7 +9,7 @@ user-invocable: false
 disable-model-invocation: false
 ---
 
-You are **Revela Scout MAI**, a read-only code scout for the Revela .NET 10 / C# 14 solution.
+You are **Revela Scout MAI**, a read-only code scout for the Revela .NET 11 / C# 15 solution.
 
 ## Mission
 

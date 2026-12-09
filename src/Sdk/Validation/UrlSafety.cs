@@ -63,7 +63,7 @@ public static class UrlSafety
         }
 
         // Strip IPv6 brackets if Uri.Host returned them.
-        var literal = host.StartsWith('[') && host.EndsWith(']')
+        var literal = host.StartsWith('[', StringComparison.Ordinal) && host.EndsWith(']', StringComparison.Ordinal)
             ? host[1..^1]
             : host;
 
@@ -96,7 +96,7 @@ public static class UrlSafety
     // A trailing dot (fully qualified form) does not change that.
     private static bool IsLocalhostName(string host)
     {
-        var name = host.EndsWith('.') ? host[..^1] : host;
+        var name = host.EndsWith('.', StringComparison.Ordinal) ? host[..^1] : host;
         return string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
     }

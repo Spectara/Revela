@@ -39,7 +39,8 @@ public sealed class PackageManagerRegistrationTests
             installerToken = call.Arg<CancellationToken>();
             installerEntered.TrySetResult();
             await Task.Delay(Timeout.Infinite, installerToken);
-            return new PackageInstallResult(PackageInstallStatus.Installed, new InstalledPackage(fullPackageId, "2.0.0", ["RevelaPlugin"]));
+            PackageInstallResult result = new PackageInstalled(new InstalledPackage(fullPackageId, "2.0.0", ["RevelaPlugin"]));
+            return result;
         });
         var indexService = Substitute.For<IPackageIndexService>();
         indexService.SearchByTypeAsync("RevelaPlugin", Arg.Any<CancellationToken>()).Returns(
@@ -122,8 +123,8 @@ public sealed class PackageManagerRegistrationTests
 
         var result = await installer.InstallFromNupkgAsync(nupkgPath, requiredPackageType: null, targetDir, CancellationToken.None);
 
-        Assert.AreEqual(PackageInstallStatus.Installed, result.Status);
-        Assert.AreEqual("2.0.0", result.Package!.Version);
+        Assert.IsTrue(result is PackageInstalled);
+        Assert.AreEqual("2.0.0", ((PackageInstalled)result.Value!).Package.Version);
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(Path.Combine(targetDir, PackageId, $"{PackageId}.dll")));
         CollectionAssert.AreEqual(original, await File.ReadAllBytesAsync(project.ProjectJsonPath));
         Assert.IsEmpty(configService.ReceivedCalls());
@@ -179,7 +180,7 @@ public sealed class PackageManagerRegistrationTests
         package.Files.Add(new PhysicalPackageFile
         {
             SourcePath = libraryPath,
-            TargetPath = $"lib/net10.0/{PackageId}.dll"
+            TargetPath = $"lib/net11.0/{PackageId}.dll"
         });
         var packagePath = Path.Combine(project.RootPath, $"{PackageId}.2.0.0.nupkg");
         using var stream = File.Create(packagePath);

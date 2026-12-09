@@ -18,8 +18,5 @@ internal sealed class ConstantNode : FilterNode
     /// </list>
     /// </remarks>
     public object? Value { get; init; }
-
-    /// <inheritdoc />
-    public override TResult Accept<TResult>(IFilterNodeVisitor<TResult> visitor) => visitor.Visit(this);
 }
 

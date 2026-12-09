@@ -55,4 +55,16 @@ public sealed class UrlRedactionTests
         Assert.DoesNotContain("secret", redacted, StringComparison.Ordinal);
         Assert.StartsWith("https://", redacted, StringComparison.Ordinal);
     }
+
+    [TestMethod]
+    public void RedactText_EmbeddedUrls_RemovesCredentialsQueriesAndFragments()
+    {
+        var redacted = UrlRedaction.RedactText(
+            "Request https://user:SYNTHETIC_SECRET@feed.example/v3/index.json?token=SYNTHETIC_SECRET failed after https://other.example/path#SYNTHETIC_SECRET");
+
+        Assert.IsNotNull(redacted);
+        Assert.DoesNotContain("SYNTHETIC_SECRET", redacted, StringComparison.Ordinal);
+        Assert.Contains("https://feed.example/v3/index.json", redacted, StringComparison.Ordinal);
+        Assert.Contains("https://other.example/path", redacted, StringComparison.Ordinal);
+    }
 }

@@ -6,7 +6,7 @@ using System.Text;
 namespace Spectara.Revela.Plugins.Serve;
 
 /// <summary>
-/// Simple HTTP server for serving static files
+/// Simple HTTP server for serving static files.
 /// </summary>
 /// <remarks>
 /// Uses .NET's built-in HttpListener - no external dependencies required.
@@ -14,21 +14,27 @@ namespace Spectara.Revela.Plugins.Serve;
 /// </remarks>
 internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
 {
+    internal const int MaxConcurrentRequests = 32;
+
     private readonly string rootPath;
     private readonly HttpListener listener;
     private readonly Action<string, int>? requestCallback;
     private readonly Lock lifecycleLock = new();
     private readonly HashSet<Task> requestTasks = [];
+    private readonly SemaphoreSlim requestLimiter;
+    private int activeRequestCount;
+    private bool resourcesDisposed;
     private CancellationTokenSource? cts;
     private Task? processingTask;
     private Task? shutdownTask;
 
+    internal int ActiveRequestCount => Volatile.Read(ref activeRequestCount);
+
     /// <summary>
-    /// MIME type mappings for common static file extensions
+    /// MIME type mappings for common static file extensions.
     /// </summary>
     private static readonly FrozenDictionary<string, string> MimeTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        // HTML/Web
         [".html"] = "text/html; charset=utf-8",
         [".htm"] = "text/html; charset=utf-8",
         [".css"] = "text/css; charset=utf-8",
@@ -36,8 +42,6 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
         [".mjs"] = "text/javascript; charset=utf-8",
         [".json"] = "application/json; charset=utf-8",
         [".xml"] = "application/xml; charset=utf-8",
-
-        // Images - Modern formats first
         [".avif"] = "image/avif",
         [".webp"] = "image/webp",
         [".jpg"] = "image/jpeg",
@@ -46,15 +50,11 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
         [".gif"] = "image/gif",
         [".svg"] = "image/svg+xml",
         [".ico"] = "image/x-icon",
-
-        // Fonts
         [".woff"] = "font/woff",
         [".woff2"] = "font/woff2",
         [".ttf"] = "font/ttf",
         [".otf"] = "font/otf",
         [".eot"] = "application/vnd.ms-fontobject",
-
-        // Other
         [".txt"] = "text/plain; charset=utf-8",
         [".md"] = "text/markdown; charset=utf-8",
         [".pdf"] = "application/pdf",
@@ -71,23 +71,32 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     private const string WellKnownFolder = ".well-known";
 
     /// <summary>
-    /// Creates a new static file server
+    /// Creates a new static file server.
     /// </summary>
-    /// <param name="rootPath">Root directory to serve files from</param>
-    /// <param name="port">Port number to listen on</param>
-    /// <param name="requestCallback">Optional callback for each request (path, statusCode)</param>
-    public StaticFileServer(string rootPath, int port, Action<string, int>? requestCallback = null)
+    /// <param name="rootPath">Root directory to serve files from.</param>
+    /// <param name="port">Port number to listen on.</param>
+    /// <param name="requestCallback">Optional callback for each request (path, statusCode).</param>
+    /// <param name="maxConcurrentRequests">Optional upper bound on concurrently active request handlers.</param>
+    public StaticFileServer(string rootPath, int port, Action<string, int>? requestCallback = null, int? maxConcurrentRequests = null)
     {
         this.rootPath = Path.GetFullPath(rootPath);
         this.requestCallback = requestCallback;
+
+        var concurrencyLimit = maxConcurrentRequests ?? MaxConcurrentRequests;
+        if (concurrencyLimit <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxConcurrentRequests));
+        }
+
+        requestLimiter = new SemaphoreSlim(concurrencyLimit, concurrencyLimit);
         listener = new HttpListener();
         listener.Prefixes.Add(string.Format(CultureInfo.InvariantCulture, "http://localhost:{0}/", port));
     }
 
     /// <summary>
-    /// Start the HTTP server
+    /// Start the HTTP server.
     /// </summary>
-    /// <exception cref="HttpListenerException">Thrown when port is already in use</exception>
+    /// <exception cref="HttpListenerException">Thrown when port is already in use.</exception>
     public void Start()
     {
         lock (lifecycleLock)
@@ -119,7 +128,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Stop the HTTP server gracefully
+    /// Stop the HTTP server gracefully.
     /// </summary>
     public void Stop()
     {
@@ -138,13 +147,13 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
             }
             catch (ObjectDisposedException)
             {
-                // Already disposed - ignore
+                // Already disposed - ignore.
             }
         }
     }
 
     /// <summary>
-    /// Process incoming HTTP requests
+    /// Process incoming HTTP requests.
     /// </summary>
     internal async Task ProcessRequestsAsync(
         CancellationToken cancellationToken,
@@ -152,12 +161,17 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     {
         while (!cancellationToken.IsCancellationRequested)
         {
+            var permitAcquired = false;
             try
             {
+                await requestLimiter.WaitAsync(cancellationToken);
+                permitAcquired = true;
                 var context = await (acceptContextAsync is null
                     ? listener.GetContextAsync()
                     : acceptContextAsync(listener));
-                var requestTask = HandleRequestAsync(context, cancellationToken);
+
+                var requestTask = HandleRequestWithPermitAsync(context, cancellationToken);
+                permitAcquired = false;
                 lock (lifecycleLock)
                 {
                     requestTasks.Add(requestTask);
@@ -169,19 +183,30 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
                     TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
             catch (HttpListenerException) when (cancellationToken.IsCancellationRequested)
             {
-                // Expected when stopping - listener.Stop() causes GetContextAsync to throw
+                // Expected when stopping - listener.Stop() causes GetContextAsync to throw.
                 break;
             }
             catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
             {
-                // Expected when disposing
+                // Expected when disposing.
                 break;
             }
             catch (InvalidOperationException) when (cancellationToken.IsCancellationRequested)
             {
                 break;
+            }
+            finally
+            {
+                if (permitAcquired)
+                {
+                    requestLimiter.Release();
+                }
             }
         }
     }
@@ -196,8 +221,22 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Handle a single HTTP request
+    /// Handle a single HTTP request.
     /// </summary>
+    private async Task HandleRequestWithPermitAsync(HttpListenerContext context, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref activeRequestCount);
+        try
+        {
+            await HandleRequestAsync(context, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref activeRequestCount);
+            requestLimiter.Release();
+        }
+    }
+
     private async Task HandleRequestAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
         var request = context.Request;
@@ -215,14 +254,12 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
                 return;
             }
 
-            // Get requested path, default to index.html
             var urlPath = request.Url?.LocalPath ?? "/";
-            if (urlPath.EndsWith('/'))
+            if (urlPath.EndsWith('/', StringComparison.Ordinal))
             {
                 urlPath += "index.html";
             }
 
-            // Security: Prevent directory traversal attacks.
             if (!TryResolveSafePath(rootPath, urlPath, out var requestedPath))
             {
                 SendError(response, 403, "Forbidden", writeBody: !isHead);
@@ -230,31 +267,63 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
                 return;
             }
 
-            // Check if file exists. Dot-files and dot-folders are never served (defense in
-            // depth: nothing Revela-internal belongs in the output) except RFC 8615 /.well-known/.
-            if (IsHiddenPath(rootPath, requestedPath) || !File.Exists(requestedPath))
+            using var requestedFile = OpenValidatedFile(
+                rootPath,
+                requestedPath,
+                request.Headers["Accept-Encoding"]);
+            if (requestedFile.Stream is null)
             {
-                // Mirror production hosting: serve the generated 404.html (fixed path inside the
-                // root, never derived from the request) with a 404 status when it exists.
-                var notFoundPage = Path.Combine(rootPath, NotFoundPageFileName);
-                if (File.Exists(notFoundPage))
+                if (requestedFile.IsForbidden)
                 {
-                    await SendFileAsync(request, response, notFoundPage, 404, isHead, () => requestCallback?.Invoke(urlPath, 404), cancellationToken);
-                }
-                else
-                {
-                    SendError(response, 404, "Not Found", writeBody: !isHead);
-                    requestCallback?.Invoke(urlPath, 404);
+                    SendError(response, 403, "Forbidden", writeBody: !isHead);
+                    requestCallback?.Invoke(urlPath, 403);
+                    return;
                 }
 
+                using var notFoundFile = OpenValidatedFile(
+                    rootPath,
+                    NotFoundPageFileName,
+                    request.Headers["Accept-Encoding"]);
+                if (notFoundFile.Stream is not null)
+                {
+                    await SendFileAsync(
+                        request,
+                        response,
+                        notFoundFile.Stream,
+                        notFoundFile.OriginalPath,
+                        notFoundFile.ContentEncoding,
+                        404,
+                        isHead,
+                        () => requestCallback?.Invoke(urlPath, 404),
+                        cancellationToken);
+                    return;
+                }
+
+                if (notFoundFile.IsForbidden)
+                {
+                    SendError(response, 403, "Forbidden", writeBody: !isHead);
+                    requestCallback?.Invoke(urlPath, 403);
+                    return;
+                }
+
+                SendError(response, 404, "Not Found", writeBody: !isHead);
+                requestCallback?.Invoke(urlPath, 404);
                 return;
             }
 
-            await SendFileAsync(request, response, requestedPath, 200, isHead, () => requestCallback?.Invoke(urlPath, 200), cancellationToken);
+            await SendFileAsync(
+                request,
+                response,
+                requestedFile.Stream,
+                requestedFile.OriginalPath,
+                requestedFile.ContentEncoding,
+                200,
+                isHead,
+                () => requestCallback?.Invoke(urlPath, 200),
+                cancellationToken);
         }
         catch (Exception exception) when (exception is OperationCanceledException || cancellationToken.IsCancellationRequested)
         {
-            // Server shutting down during file transfer — expected
             abortResponse = true;
         }
         catch (Exception)
@@ -265,7 +334,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
             }
             catch (ObjectDisposedException)
             {
-                // Response already closed
+                // Response already closed.
             }
 
             requestCallback?.Invoke(request.Url?.LocalPath ?? "/", 500);
@@ -285,9 +354,110 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
             }
             catch (ObjectDisposedException)
             {
-                // Already closed
+                // Already closed.
             }
         }
+    }
+
+    private static ValidatedFileResult OpenValidatedFile(
+        string rootPath,
+        string requestPath,
+        string? acceptEncoding)
+    {
+        string resolvedPath;
+        if (Path.IsPathFullyQualified(requestPath))
+        {
+            resolvedPath = Path.GetFullPath(requestPath);
+            if (!TryValidateContainedPath(rootPath, resolvedPath, out _))
+            {
+                return new ValidatedFileResult(isForbidden: true);
+            }
+        }
+        else if (!TryResolveSafePath(rootPath, requestPath, out resolvedPath))
+        {
+            return new ValidatedFileResult(isForbidden: true);
+        }
+
+        if (IsHiddenPath(rootPath, resolvedPath))
+        {
+            return new ValidatedFileResult(isForbidden: false);
+        }
+
+        if (!TryValidateContainedPath(rootPath, resolvedPath, out var normalizedOriginalPath))
+        {
+            return new ValidatedFileResult(isForbidden: true);
+        }
+
+        if (!File.Exists(normalizedOriginalPath))
+        {
+            return new ValidatedFileResult(isForbidden: false);
+        }
+
+        var (servedPath, contentEncoding) = ResolveEncodedPath(normalizedOriginalPath, acceptEncoding);
+
+        if (!TryValidateContainedPath(rootPath, servedPath, out var normalizedServedPath))
+        {
+            return new ValidatedFileResult(isForbidden: true);
+        }
+
+        FileStream? fileStream = null;
+        try
+        {
+            fileStream = new FileStream(
+                normalizedServedPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 65536,
+                useAsync: true);
+
+            if (!TryValidateContainedPath(rootPath, normalizedServedPath, out _))
+            {
+                fileStream.Dispose();
+                return new ValidatedFileResult(isForbidden: true);
+            }
+
+            var result = new ValidatedFileResult(
+                fileStream,
+                normalizedOriginalPath,
+                contentEncoding,
+                isForbidden: false);
+            fileStream = null;
+            return result;
+        }
+        catch (FileNotFoundException)
+        {
+            return new ValidatedFileResult(isForbidden: false);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new ValidatedFileResult(isForbidden: false);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new ValidatedFileResult(isForbidden: false);
+        }
+        finally
+        {
+            fileStream?.Dispose();
+        }
+    }
+
+    private sealed class ValidatedFileResult(
+        FileStream? stream = null,
+        string originalPath = "",
+        string? contentEncoding = null,
+        bool isForbidden = false) : IDisposable
+    {
+        public FileStream? Stream { get; } = stream;
+
+        public string OriginalPath { get; } = originalPath;
+
+        public string? ContentEncoding { get; } = contentEncoding;
+
+        public bool IsForbidden { get; } = isForbidden;
+
+        public void Dispose() => Stream?.Dispose();
     }
 
     /// <summary>
@@ -297,31 +467,24 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     private static async Task SendFileAsync(
         HttpListenerRequest request,
         HttpListenerResponse response,
-        string filePath,
+        FileStream fileStream,
+        string originalPath,
+        string? contentEncoding,
         int statusCode,
         bool isHead,
         Action onSent,
         CancellationToken cancellationToken)
     {
-        var extension = Path.GetExtension(filePath);
-        var (servedPath, contentEncoding) = ResolveEncodedPath(filePath, request.Headers["Accept-Encoding"]);
-
+        var extension = Path.GetExtension(originalPath);
         response.ContentType = GetMimeType(extension);
         response.StatusCode = statusCode;
 
         if (contentEncoding is not null)
         {
             response.Headers.Add("Content-Encoding", contentEncoding);
-        }
-
-        if (IsCurrentEncodedVariant(filePath, ".br") ||
-            IsCurrentEncodedVariant(filePath, ".gz"))
-        {
             response.Headers.Add("Vary", "Accept-Encoding");
         }
 
-        // Add cache headers for assets (not HTML). A ?v= content version (asset_url) changes
-        // with the bytes, so such URLs can be cached for good, as recommended for production.
         if (!extension.Equals(".html", StringComparison.OrdinalIgnoreCase) &&
             !extension.Equals(".htm", StringComparison.OrdinalIgnoreCase))
         {
@@ -330,9 +493,6 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
                 string.IsNullOrEmpty(request.QueryString["v"]) ? "public, max-age=3600" : "public, max-age=31536000, immutable");
         }
 
-        await using var fileStream = new FileStream(
-            servedPath, FileMode.Open, FileAccess.Read, FileShare.Read,
-            bufferSize: 65536, useAsync: true);
         response.ContentLength64 = fileStream.Length;
         if (!isHead)
         {
@@ -343,7 +503,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Send an error response
+    /// Send an error response.
     /// </summary>
     private static void SendError(
         HttpListenerResponse response,
@@ -362,10 +522,10 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Get MIME type for a file extension
+    /// Get MIME type for a file extension.
     /// </summary>
-    /// <param name="extension">File extension including the dot (e.g., ".html")</param>
-    /// <returns>MIME type string</returns>
+    /// <param name="extension">File extension including the dot (e.g., ".html").</param>
+    /// <returns>MIME type string.</returns>
     public static string GetMimeType(string extension) =>
         MimeTypes.TryGetValue(extension, out var mimeType)
             ? mimeType
@@ -416,7 +576,8 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     private static bool IsCurrentEncodedVariant(string requestedPath, string suffix)
     {
         var encodedPath = requestedPath + suffix;
-        return File.Exists(encodedPath) &&
+        return File.Exists(requestedPath) &&
+            File.Exists(encodedPath) &&
             File.GetLastWriteTimeUtc(encodedPath) >= File.GetLastWriteTimeUtc(requestedPath);
     }
 
@@ -447,8 +608,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// Resolves a request URL path against a root directory, rejecting any attempt
-    /// to escape the root via parent traversal (..), absolute paths, or sibling
-    /// directories that share a name prefix with the root.
+    /// to escape the root via parent traversal (..), absolute paths, or reparse points.
     /// </summary>
     /// <param name="rootPath">Absolute root directory (already canonicalized).</param>
     /// <param name="urlPath">Decoded URL local path (e.g., "/index.html").</param>
@@ -456,23 +616,87 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     /// <returns><c>true</c> if the path is safely inside <paramref name="rootPath"/>.</returns>
     internal static bool TryResolveSafePath(string rootPath, string urlPath, out string resolvedPath)
     {
-        resolvedPath = Path.GetFullPath(Path.Combine(rootPath, urlPath.TrimStart('/')));
+        var root = Path.GetFullPath(rootPath);
+        var normalizedUrl = (urlPath ?? "/").Replace('\\', '/');
+        resolvedPath = Path.GetFullPath(Path.Combine(root, normalizedUrl.TrimStart('/')));
 
-        // GetRelativePath returns a path starting with ".." for any escape,
-        // and an absolute path when the target lives on a different volume.
-        var relative = Path.GetRelativePath(rootPath, resolvedPath);
-        if (relative.StartsWith("..", StringComparison.Ordinal)
-            || Path.IsPathRooted(relative))
+        var relative = Path.GetRelativePath(root, resolvedPath);
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
         {
             return false;
+        }
+
+        var current = root;
+        foreach (var segment in relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                var attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // Missing path components are permitted as they may be created later.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Missing path components are permitted as they may be created later.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateContainedPath(string rootPath, string path, out string normalizedPath)
+    {
+        normalizedPath = Path.GetFullPath(path);
+        var root = Path.GetFullPath(rootPath);
+        var relative = Path.GetRelativePath(root, normalizedPath);
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            return false;
+        }
+
+        var current = root;
+        foreach (var segment in relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                var attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // Missing path components are allowed as the target may not exist yet.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Missing path components are allowed as the target may not exist yet.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         return true;
     }
 
     /// <summary>
-    /// Whether a resolved path inside the root has a segment starting with a dot
-    /// (dot-file or dot-folder), other than the public <c>.well-known</c> folder at the root.
+    /// Whether a resolved path inside the root has a segment starting with a dot,
+    /// other than the public <c>.well-known</c> folder at the root.
     /// </summary>
     /// <param name="rootPath">Absolute root directory (already canonicalized).</param>
     /// <param name="resolvedPath">A path accepted by <see cref="TryResolveSafePath"/>.</param>
@@ -483,7 +707,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
 
         for (var i = 0; i < segments.Length; i++)
         {
-            if (segments[i] is "." || !segments[i].StartsWith('.'))
+            if (segments[i] is "." || !segments[i].StartsWith('.', StringComparison.Ordinal))
             {
                 continue;
             }
@@ -500,7 +724,7 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         Task shutdown;
         lock (lifecycleLock)
@@ -508,23 +732,33 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
             if (shutdownTask is null)
             {
                 Stop();
-                shutdownTask = Task.Run(DrainRequestsAsync);
+                shutdownTask = Task.Run(DrainRequestsAndDisposeAsync);
             }
 
             shutdown = shutdownTask;
         }
 
+        return new ValueTask(shutdown);
+    }
+
+    private async Task DrainRequestsAndDisposeAsync()
+    {
         try
         {
-            await shutdown;
+            await DrainRequestsAsync();
         }
         finally
         {
             lock (lifecycleLock)
             {
-                cts?.Dispose();
-                cts = null;
-                listener.Close();
+                if (!resourcesDisposed)
+                {
+                    cts?.Dispose();
+                    cts = null;
+                    listener.Close();
+                    requestLimiter.Dispose();
+                    resourcesDisposed = true;
+                }
             }
         }
     }
@@ -551,5 +785,21 @@ internal sealed class StaticFileServer : IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => Task.Run(async () => await DisposeAsync()).GetAwaiter().GetResult();
+    public void Dispose()
+    {
+        DisposeAsync().AsTask().GetAwaiter().GetResult();
+        lock (lifecycleLock)
+        {
+            if (resourcesDisposed)
+            {
+                return;
+            }
+
+            cts?.Dispose();
+            cts = null;
+            listener.Close();
+            requestLimiter.Dispose();
+            resourcesDisposed = true;
+        }
+    }
 }

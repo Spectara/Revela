@@ -2,8 +2,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Scriban.Runtime;
-using Spectara.Revela.Core.Services;
 using Spectara.Revela.Core.Abstractions;
+using Spectara.Revela.Core.Helpers;
+using Spectara.Revela.Core.Services;
 using Spectara.Revela.Core.Themes;
 using Spectara.Revela.Features.Generate.Abstractions;
 using Spectara.Revela.Features.Generate.Filtering;
@@ -214,7 +215,7 @@ internal sealed partial class RenderService(
             var siteModel = new SiteModel
             {
                 // Converted once and shared read-only by all pages, which may render in parallel.
-                Site = config.Site is { } site ? JsonScriptConverter.ToScriptValue(site, readOnly: true) : null,
+                Site = CreateSiteTemplateValue(config.Site, config.Project.Language),
                 Galleries = galleries,
                 Navigation = navigation,
                 Images = [.. galleries.SelectMany(gallery => gallery.Images)]
@@ -231,6 +232,7 @@ internal sealed partial class RenderService(
                 config.ThemeName,
                 cancellationToken);
             var photoMemberships = BuildPhotoMemberships(galleries, preparedGalleryMetadata, photoTemplate is not null);
+            var photoMembershipsByGallery = BuildPhotoMembershipsByGallery(photoMemberships);
 
             // Build the photo-page catalog when the theme resolves Body/Photo.revela.
             // Validation runs here — before any output is written — so a route collision
@@ -293,6 +295,7 @@ internal sealed partial class RenderService(
                 photoTemplate is not null,
                 preparedGalleryMetadata,
                 photoMemberships,
+                photoMembershipsByGallery,
                 allImagesBySourcePath)
             {
                 GalleryGridTemplate = new Lazy<string?>(() => LoadTemplate(GalleryGridTemplateKey)),
@@ -364,6 +367,24 @@ internal sealed partial class RenderService(
 
     #region Private Methods - Configuration
 
+    private static object? CreateSiteTemplateValue(JsonElement? site, string language)
+    {
+        if (site is null)
+        {
+            return null;
+        }
+
+        var value = JsonScriptConverter.ToScriptValue(site.Value, readOnly: true);
+        if (value is ScriptObject siteObject)
+        {
+            siteObject.IsReadOnly = false;
+            siteObject["language"] = language;
+            siteObject.IsReadOnly = true;
+        }
+
+        return value;
+    }
+
     private async Task<RenderContext> LoadConfigurationAsync(CancellationToken cancellationToken)
     {
         var project = projectConfig.CurrentValue;
@@ -371,14 +392,14 @@ internal sealed partial class RenderService(
 
         // Get theme name from ThemeConfig (IOptions pattern)
         // Fallback to the default theme if not configured
-        var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var themeName = themeConfig.CurrentValue.Name;
 
         return new RenderContext
         {
             Project = new RenderProjectSettings
             {
                 BaseUrl = project.BaseUrl?.ToString().TrimEnd('/'),
-                Language = !string.IsNullOrEmpty(site.Language) ? site.Language : "en",
+                Language = site.Language,
                 AssetsBasePath = project.AssetsBasePath,
                 BasePath = NormalizeBasePath(project.BasePath)
             },
@@ -402,7 +423,8 @@ internal sealed partial class RenderService(
         try
         {
             var json = await File.ReadAllTextAsync(siteJsonPath, cancellationToken);
-            return JsonDocument.Parse(json, RevelaJsonOptions.LenientDocument).RootElement.Clone();
+            using var document = JsonDocument.Parse(json, RevelaJsonOptions.LenientDocument);
+            return document.RootElement.Clone();
         }
         catch (JsonException)
         {
@@ -418,11 +440,11 @@ internal sealed partial class RenderService(
         }
 
         var normalized = basePath.Trim();
-        if (!normalized.StartsWith('/'))
+        if (!normalized.StartsWith('/', StringComparison.Ordinal))
         {
             normalized = "/" + normalized;
         }
-        if (!normalized.EndsWith('/'))
+        if (!normalized.EndsWith('/', StringComparison.Ordinal))
         {
             normalized += "/";
         }
@@ -637,9 +659,9 @@ internal sealed partial class RenderService(
         CancellationToken cancellationToken)
     {
         var metadata = run.PreparedGalleryMetadata[gallery];
-        var memberships = run.PhotoMemberships
-            .Where(membership => ReferenceEquals(membership.Gallery, gallery))
-            .ToList();
+        var memberships = run.PhotoMembershipsByGallery.TryGetValue(gallery, out var galleryMemberships)
+            ? galleryMemberships
+            : [];
         var relativeBasePath = UrlBuilder.CalculateBasePath(gallery.Slug);
         var basePath = CalculateSiteBasePath(run.Config, relativeBasePath);
         var assetsBasePath = CalculateAssetsBasePath(run.Config, relativeBasePath);
@@ -737,9 +759,12 @@ internal sealed partial class RenderService(
     /// </remarks>
     private async Task RenderNotFoundPageAsync(RenderRun run, CancellationToken cancellationToken)
     {
-        // A hand-written source/_static/404.html wins. Skip rendering instead of relying on the static
-        // copy to overwrite: it keeps an existing output file of equal size and newer timestamp.
-        if (File.Exists(Path.Combine(SourcePath, ProjectPaths.Static, NotFoundFileName)))
+        // Only a copyable static 404 wins. Skip rendering instead of relying on the static copy
+        // to overwrite: it keeps an existing output file of equal size and newer timestamp.
+        var sourceRoot = SourcePath;
+        var staticOverride = Path.Combine(sourceRoot, ProjectPaths.Static, NotFoundFileName);
+        if (PathContainment.TryValidateContainedPath(sourceRoot, staticOverride, allowContainer: false, out var safeOverride, out _)
+            && File.Exists(safeOverride))
         {
             return;
         }
@@ -984,6 +1009,14 @@ internal sealed partial class RenderService(
     /// (no previous/next). <c>| gallery</c> blocks add none, unless the photo has no gallery or
     /// grid membership anywhere — then the page context is used so its photo page has a way back.
     /// </remarks>
+    private static IReadOnlyDictionary<Gallery, IReadOnlyList<PhotoMembership>> BuildPhotoMembershipsByGallery(
+        IReadOnlyList<PhotoMembership> memberships) =>
+        memberships
+            .GroupBy(membership => membership.Gallery)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PhotoMembership>)[.. group]);
+
     private static IReadOnlyList<PhotoMembership> BuildPhotoMemberships(
         IReadOnlyList<Gallery> galleries,
         IReadOnlyDictionary<Gallery, PreparedGalleryMetadata> preparedGalleryMetadata,
@@ -1208,6 +1241,7 @@ internal sealed partial class RenderService(
         bool SupportsPhotoPages,
         IReadOnlyDictionary<Gallery, PreparedGalleryMetadata> PreparedGalleryMetadata,
         IReadOnlyList<PhotoMembership> PhotoMemberships,
+        IReadOnlyDictionary<Gallery, IReadOnlyList<PhotoMembership>> PhotoMembershipsByGallery,
         IReadOnlyDictionary<string, Image> ImagesBySourcePath)
     {
         /// <summary>Gets <c>Partials/GalleryGrid.revela</c>, loaded on first use.</summary>
@@ -1274,7 +1308,7 @@ internal sealed partial class RenderService(
         IReadOnlyList<Image> localImages,
         CancellationToken cancellationToken)
     {
-        if (source.StartsWith('$'))
+        if (source.StartsWith('$', StringComparison.Ordinal))
         {
             return source.ToUpperInvariant() switch
             {

@@ -84,7 +84,7 @@ internal sealed class ConfigCheck(
             return;
         }
 
-        var themeName = ThemeConfig.ResolveName(config.Name);
+        var themeName = config.Name;
         ITheme? theme;
         try
         {

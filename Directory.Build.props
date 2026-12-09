@@ -14,8 +14,8 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Project Settings">
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>14</LangVersion>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -30,7 +30,7 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Testing Platform (.NET 10+)">
-    <!-- Enable new dotnet test experience required for .NET 10 SDK -->
+    <!-- Enable the dotnet test experience required for .NET 10 and later SDKs -->
     <!-- https://aka.ms/dotnet-test-mtp-error -->
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>

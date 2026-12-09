@@ -165,9 +165,16 @@ Control the responsive widths the theme requests:
 
 ```json
 {
-  "sizes": [160, 320, 480, 640, 720, 960, 1280, 1440, 1920, 2560]
+  "sizes": [160, 320, 480, 640, 720, 960, 1280, 1440, 1920, 2560],
+  "resizeMode": "longest"
 }
 ```
+
+`resizeMode` determines whether a size constrains the `longest` edge, `width` or `height`.
+Missing, empty or whitespace-only values default to `longest`. A project can override an
+installed theme's file at `themes/<name>/Configuration/images.json`; `theme.images` in
+`project.json` does not override sizes. After changing sizes, run a scan before cleaning
+old variants (see [Cleaning Up](../../guide/images/#cleaning-up)).
 
 Image **formats and quality** are a project setting, not a theme setting, so they live in `project.json`:
 

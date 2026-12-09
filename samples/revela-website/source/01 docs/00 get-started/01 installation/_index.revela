@@ -7,12 +7,14 @@ Revela runs on **Windows**, **macOS**, and **Linux**. It comes in three editions
 
 | | **Standalone** (recommended) | **Full** | **.NET Global Tool** |
 |---|---|---|---|
-| Prerequisites | None | None | .NET 10 SDK |
+| Prerequisites | None | None | .NET 11 SDK |
 | Plugins & themes | All built in | Installed from the bundled `packages/` folder | Installed from release `.nupkg` files |
 | Plugin/theme management | Not needed (not available) | `revela plugin …`, `revela theme install …`, `revela restore` | Same as Full |
 | Custom plugins | ❌ | ✅ | ✅ |
 
 The [Downloads](../../../pages/downloads/) page has direct links for every edition.
+
+.NET 11 builds require an x64 CPU with x86-64-v2 support, including SSE4.2, or a Windows ARM64 CPU with LSE support. See the [.NET 11 hardware requirements](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime#updated-minimum-hardware-requirements).
 
 ---
 
@@ -76,7 +78,7 @@ See [Plugins](../../plugins/) for details.
 
 ## .NET Global Tool
 
-If you have the [.NET SDK](https://dotnet.microsoft.com/download) (version 10 or later), you can install Revela as a global tool.
+If you have the [.NET 11 SDK](https://dotnet.microsoft.com/download), you can install Revela as a global tool.
 
 > **Not on NuGet.org yet:** Revela packages are not published on NuGet.org, so `dotnet tool install -g Spectara.Revela` on its own will fail. Every package is attached to each [GitHub Release](https://github.com/Spectara/Revela/releases) instead.
 

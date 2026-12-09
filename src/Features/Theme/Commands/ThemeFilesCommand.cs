@@ -54,7 +54,7 @@ internal sealed partial class ThemeFilesCommand(
         var projectPath = projectEnvironment.Value.Path;
 
         // Get theme name from option or config
-        var themeName = ThemeConfig.ResolveName(themeNameOverride ?? themeConfig.CurrentValue.Name);
+        var themeName = string.IsNullOrWhiteSpace(themeNameOverride) ? themeConfig.CurrentValue.Name : themeNameOverride;
 
         // Use ThemeService for file data
         var filesResult = themeService.GetFiles(themeName);

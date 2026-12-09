@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Spectara.Revela.Core.Abstractions;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Models;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Commands.Config.Feed;
@@ -103,19 +105,84 @@ public sealed class FeedUrlRedactionTests
     }
 
     [TestMethod]
-    public async Task RefreshScan_InsecureSourceWithCredentials_LogsRedactedUrl()
+    public async Task RefreshScan_InsecureSourceWithCredentials_RejectsAndLogsRedactedUrl()
     {
         using var handler = new MockHttpMessageHandler();
         using var httpClient = new HttpClient(handler);
         var logger = new RecordingLogger<RefreshCommand>();
         var source = new NuGetSource { Name = "corp", Url = "http://user:" + Secret + "@feed.invalid/v3/index.json?sig=" + Secret };
 
-        var packages = await RefreshCommand.ScanSourceAsync(source, "remote", httpClient, logger, CancellationToken.None);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => RefreshCommand.ScanSourceAsync(source, "remote", httpClient, logger, CancellationToken.None));
 
-        Assert.IsEmpty(packages);
         Assert.IsEmpty(handler.RecordedRequests);
         Assert.IsTrue(logger.Messages.Any(message => message.Contains("http://feed.invalid/v3/index.json", StringComparison.Ordinal)));
         Assert.IsFalse(logger.Messages.Any(message => message.Contains(Secret, StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task FeedList_RemoteAndProjectFeeds_RedactsCredentials()
+    {
+        var signed = "https://user:" + Secret + "@feed.example/v3/index.json?sig=" + Secret;
+        var sourceManager = Substitute.For<INuGetSourceManager>();
+        sourceManager.GetAllSourcesWithLocationAsync(Arg.Any<CancellationToken>())
+            .Returns([(new NuGetSource { Name = "private", Url = signed }, "remote")]);
+        sourceManager.GetProjectFeeds()
+            .Returns([new NuGetSource { Name = "project", Url = signed, IsProjectFeed = true }]);
+        var command = new ListCommand(NullLogger<ListCommand>.Instance, sourceManager).Create();
+
+        var (exitCode, output) = await ConsoleCapture.InvokeAsync(command);
+
+        Assert.AreEqual(0, exitCode);
+        Assert.Contains("https://feed.example/v3/index.json", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, output, StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task FeedList_FailureMessage_RedactsCredentials()
+    {
+        var sourceManager = Substitute.For<INuGetSourceManager>();
+        sourceManager.GetAllSourcesWithLocationAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<List<(NuGetSource Source, string Location)>>(
+                new InvalidOperationException(
+                    "Could not use https://user:" + Secret + "@feed.example/v3/index.json?sig=" + Secret)));
+        var command = new ListCommand(NullLogger<ListCommand>.Instance, sourceManager).Create();
+
+        var (exitCode, output) = await ConsoleCapture.InvokeAsync(command);
+
+        Assert.AreEqual(1, exitCode);
+        Assert.DoesNotContain(Secret, output, StringComparison.Ordinal);
+        Assert.Contains("https://feed.example/v3/index.json", output, StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task ReportInstall_FailureTextAndExceptionMessage_RedactCredentials()
+    {
+        var requested = "https://user:" + Secret + "@packages.example/fixture.nupkg?sig=" + Secret;
+        var package = new InstalledPackage(FixtureId, "1.0.0", [PackageIds.PluginPackageType]);
+        var declarationFailure = new PackageDeclarationFailed(
+            package,
+            $"Could not save {requested}");
+
+        var (failedExit, failedOutput) = await ConsoleCapture.RunAsync(
+            () => Task.FromResult(InstallCommandHelper.ReportInstall(
+                new PackageInstallFailed(),
+                requested,
+                "plugin",
+                "next")));
+        var (declarationExit, declarationOutput) = await ConsoleCapture.RunAsync(
+            () => Task.FromResult(InstallCommandHelper.ReportInstall(
+                declarationFailure,
+                FixtureId,
+                "plugin",
+                "next")));
+
+        Assert.AreEqual(1, failedExit);
+        Assert.AreEqual(1, declarationExit);
+        Assert.DoesNotContain(Secret, failedOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, declarationOutput, StringComparison.Ordinal);
+        Assert.Contains("https://packages.example/fixture.nupkg", failedOutput, StringComparison.Ordinal);
+        Assert.Contains("https://packages.example/fixture.nupkg", declarationOutput, StringComparison.Ordinal);
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>

@@ -109,6 +109,28 @@ public sealed class ProjectFeedConsentTests
         sourceManager.DidNotReceive().ApproveProjectFeeds();
     }
 
+    [TestMethod]
+    public async Task EnsureApprovedAsync_ProjectFeedWithCredentials_DoesNotEchoCredentials()
+    {
+        var feed = new NuGetSource
+        {
+            Name = "signed",
+            Url = "https://user:SYNTHETIC_CONSENT_SECRET@feed.example/v3/index.json?sig=SYNTHETIC_CONSENT_SECRET",
+            IsProjectFeed = true
+        };
+        var sourceManager = CreateSourceManager(feed);
+
+        var (approved, output) = await RunAsync(
+            sourceManager,
+            interactive: false,
+            allow: false,
+            explicitSource: null);
+
+        Assert.IsFalse(approved);
+        Assert.Contains("https://feed.example/v3/index.json", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("SYNTHETIC_CONSENT_SECRET", output, StringComparison.Ordinal);
+    }
+
     private static INuGetSourceManager CreateSourceManager(params NuGetSource[] pending)
     {
         var sourceManager = Substitute.For<INuGetSourceManager>();

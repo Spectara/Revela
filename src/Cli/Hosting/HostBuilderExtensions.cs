@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.Hosting;
 using Spectara.Revela.Core.Configuration;
 using Spectara.Revela.Core.Services;
@@ -71,10 +72,13 @@ internal static class HostBuilderExtensions
             Path.Combine(projectDirectory, "site.json"),
             optional: true);
 
-        builder.Configuration.AddJsonFile(
-            Path.Combine(projectDirectory, "logging.json"),
-            optional: true,
-            reloadOnChange: false);
+        builder.Configuration.Add<LoggingJsonConfigurationSource>(source =>
+        {
+            source.Path = Path.Combine(projectDirectory, "logging.json");
+            source.Optional = true;
+            source.ReloadOnChange = false;
+            source.ResolveFileProvider();
+        });
 
         builder.Configuration.AddEnvironmentVariables(EnvironmentVariablePrefix);
 
@@ -142,5 +146,45 @@ internal static class HostBuilderExtensions
         }
 
         return logging;
+    }
+}
+
+/// <summary>
+/// Configuration source for <c>logging.json</c>.
+/// </summary>
+/// <remarks>
+/// The file is intentionally restricted to the <c>Logging</c> section. Allowing arbitrary
+/// top-level values would make an ostensibly logging-only file participate in package trust,
+/// dependency resolution and plugin configuration.
+/// </remarks>
+internal sealed class LoggingJsonConfigurationSource : JsonConfigurationSource
+{
+    /// <inheritdoc />
+    public override IConfigurationProvider Build(IConfigurationBuilder builder)
+    {
+        EnsureDefaults(builder);
+        return new LoggingJsonConfigurationProvider(this);
+    }
+}
+
+/// <summary>
+/// Loads only logging configuration from <c>logging.json</c>.
+/// </summary>
+internal sealed class LoggingJsonConfigurationProvider(JsonConfigurationSource source)
+    : JsonConfigurationProvider(source)
+{
+    /// <inheritdoc />
+    public override void Load(Stream stream)
+    {
+        base.Load(stream);
+
+        Data = Data
+            .Where(pair =>
+                pair.Key.Equals(LoggingConfig.Section, StringComparison.OrdinalIgnoreCase) ||
+                pair.Key.StartsWith(LoggingConfig.Section + ConfigurationPath.KeyDelimiter, StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(
+                static pair => pair.Key,
+                static pair => pair.Value,
+                StringComparer.OrdinalIgnoreCase);
     }
 }

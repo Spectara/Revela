@@ -137,14 +137,10 @@ jobs:
           cd samples/revela-website
           ../../revela generate all
 
-      - name: Verify Pages markers exist in output
-        # Belt-and-braces: if CNAME is ever lost, Pages drops the custom
-        # domain. Cheaper to fail the workflow here than to debug DNS.
+      - name: Verify generated website
+        shell: pwsh
         run: |
-          set -e
-          test -f samples/revela-website/output/CNAME || { echo "❌ CNAME missing in output"; exit 1; }
-          test -f samples/revela-website/output/.nojekyll || { echo "❌ .nojekyll missing in output"; exit 1; }
-          echo "✅ CNAME + .nojekyll present"
+          ./scripts/verify-samples.ps1 -Samples revela-website -UseExistingOutput
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5

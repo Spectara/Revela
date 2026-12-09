@@ -36,7 +36,7 @@ internal sealed class ThemeCheck(
     {
         var diagnostics = new List<ValidationDiagnostic>();
 
-        var themeName = ThemeConfig.ResolveName(themeConfig.CurrentValue.Name);
+        var themeName = themeConfig.CurrentValue.Name;
 
         var projectPath = projectEnvironment.Value.Path;
         ITheme? theme;
@@ -54,9 +54,15 @@ internal sealed class ThemeCheck(
 
         if (theme is null)
         {
+            var available = themeRegistry.GetAvailableThemes(projectPath)
+                .Select(t => t.Metadata.Name)
+                .ToList();
+            var suggestion = available.Count == 0
+                ? $"Run 'revela theme install {themeName}'."
+                : $"Run 'revela theme install {themeName}' or pick an available theme ({string.Join(", ", available)}) with 'revela config theme'.";
             diagnostics.Add(ValidationDiagnostic.Error(
                 $"Theme '{themeName}' is not installed.",
-                suggestion: $"Run 'revela theme install {themeName}' or pick an installed theme with 'revela config theme'."));
+                suggestion: suggestion));
             return new ValueTask<IReadOnlyList<ValidationDiagnostic>>(diagnostics);
         }
 

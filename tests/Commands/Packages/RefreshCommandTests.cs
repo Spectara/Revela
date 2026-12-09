@@ -8,16 +8,16 @@ using NSubstitute;
 using Spectara.Revela.Core.Models;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Commands.Packages;
+using Spectara.Revela.Tests.Shared.Fixtures;
 using Spectre.Console;
 
 namespace Spectara.Revela.Tests.Commands.Packages;
 
 [TestClass]
 [TestCategory("Unit")]
+[DoNotParallelize]
 public sealed class RefreshCommandTests
 {
-    private const string SearchEndpoint = "https://search.test/query";
-
     private const string SearchResponse = /*lang=json,strict*/
         """
         {
@@ -52,9 +52,8 @@ public sealed class RefreshCommandTests
         using var httpClient = new HttpClient(handler);
         var source = new NuGetSource { Name = "insecure", Url = "http://feed.test/v3/index.json" };
 
-        var packages = await RefreshCommand.ScanSourceAsync(source, "remote", httpClient, NullLogger.Instance, CancellationToken.None);
-
-        Assert.IsEmpty(packages);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => RefreshCommand.ScanSourceAsync(source, "remote", httpClient, NullLogger.Instance, CancellationToken.None));
         Assert.AreEqual(0, handler.RequestCount);
     }
 
@@ -184,6 +183,92 @@ public sealed class RefreshCommandTests
         }
     }
 
+    [TestMethod]
+    public async Task RefreshAsync_RequiredSourceFails_PreservesIndexAndReturnsFailure()
+    {
+        using var project = TestProject.CreateMinimal();
+        _ = TestPackageFactory.CreatePackage(project.RootPath, "Spectara.Revela.Themes.Lumina", "1.2.3", PackageIds.ThemePackageType);
+        var sourceManager = Substitute.For<INuGetSourceManager>();
+        sourceManager.GetAllSourcesWithLocationAsync(Arg.Any<CancellationToken>())
+            .Returns([
+                (new NuGetSource { Name = "bundled", Url = project.RootPath }, "bundled"),
+                (new NuGetSource { Name = "healthy", Url = "https://feed.test/v3/index.json" }, "built-in"),
+                (new NuGetSource { Name = "broken", Url = "https://broken.test/v3/index.json" }, "remote")
+            ]);
+        var index = Substitute.For<IPackageIndexService>();
+        using var handler = new SelectiveFailureFeedHandler();
+        using var httpClient = new HttpClient(handler);
+        var command = new RefreshCommand(
+            NullLogger<RefreshCommand>.Instance,
+            sourceManager,
+            index,
+            httpClient,
+            TimeProvider.System);
+
+        var (exitCode, output) = await CaptureAsync(() => command.RefreshAsync());
+
+        Assert.AreEqual(1, exitCode);
+        Assert.Contains("previous complete index was preserved", output, StringComparison.Ordinal);
+        await index.DidNotReceive().SaveIndexAsync(Arg.Any<PackageIndex>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
+    public async Task RefreshAsync_SourceScanIsCancelled_PropagatesCancellationAndDoesNotSave()
+    {
+        var sourceManager = Substitute.For<INuGetSourceManager>();
+        sourceManager.GetAllSourcesWithLocationAsync(Arg.Any<CancellationToken>())
+            .Returns([(new NuGetSource { Name = "cancelled", Url = "https://feed.test/v3/index.json" }, "remote")]);
+        var index = Substitute.For<IPackageIndexService>();
+        using var handler = new CancellingHandler();
+        using var httpClient = new HttpClient(handler);
+        var command = new RefreshCommand(
+            NullLogger<RefreshCommand>.Instance,
+            sourceManager,
+            index,
+            httpClient,
+            TimeProvider.System);
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            () => command.RefreshAsync(new CancellationToken(canceled: true)));
+        await index.DidNotReceive().SaveIndexAsync(Arg.Any<PackageIndex>(), Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
+    public async Task ScanSourceAsync_SearchEndpointFromAnotherHost_IsRejected()
+    {
+        using var handler = new ForeignSearchEndpointHandler();
+        using var httpClient = new HttpClient(handler);
+        var source = new NuGetSource { Name = "corp", Url = "https://feed.test/v3/index.json" };
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => RefreshCommand.ScanSourceAsync(
+                source,
+                "remote",
+                httpClient,
+                NullLogger.Instance,
+                CancellationToken.None));
+
+        Assert.AreEqual(1, handler.RequestCount);
+    }
+
+    [TestMethod]
+    public async Task ScanSourceAsync_ServiceIndexRedirectToAnotherHost_IsRejected()
+    {
+        using var handler = new ForeignRedirectHandler();
+        using var httpClient = new HttpClient(handler);
+        var source = new NuGetSource { Name = "corp", Url = "https://feed.test/v3/index.json" };
+
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(
+            () => RefreshCommand.ScanSourceAsync(
+                source,
+                "remote",
+                httpClient,
+                NullLogger.Instance,
+                CancellationToken.None));
+
+        Assert.AreEqual(1, handler.RequestCount);
+    }
+
     private static async Task<(int ExitCode, string Output)> CaptureAsync(Func<Task<int>> action)
     {
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
@@ -216,17 +301,89 @@ public sealed class RefreshCommandTests
     {
         public int RequestCount { get; private set; }
 
+        private readonly string searchEndpoint = BuildSameOriginSearchEndpoint(serviceIndexUrl);
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestCount++;
             var url = request.RequestUri!.ToString();
             var content = url == serviceIndexUrl
-                ? $$"""{ "version": "3.0.0", "resources": [{ "@id": "{{SearchEndpoint}}", "@type": "SearchQueryService/3.5.0" }] }"""
-                : url.StartsWith(SearchEndpoint, StringComparison.Ordinal) ? searchResponse : null;
+                ? $$"""{ "version": "3.0.0", "resources": [{ "@id": "{{searchEndpoint}}", "@type": "SearchQueryService/3.5.0" }] }"""
+                : url.StartsWith(searchEndpoint, StringComparison.Ordinal) ? searchResponse : null;
 
             return Task.FromResult(content is null
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content, Encoding.UTF8, "application/json") });
+        }
+
+        private static string BuildSameOriginSearchEndpoint(string serviceIndexUrl)
+        {
+            var builder = new UriBuilder(serviceIndexUrl)
+            {
+                Path = "/query",
+                Query = string.Empty,
+                Fragment = string.Empty
+            };
+            return builder.Uri.AbsoluteUri.TrimEnd('/');
+        }
+    }
+
+    private sealed class SelectiveFailureFeedHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.Host.Equals("broken.test", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HttpRequestException(
+                    "Failed to reach https://user:SYNTHETIC_REFRESH_SECRET@broken.test/v3/index.json?sig=SYNTHETIC_REFRESH_SECRET");
+            }
+
+            var content = request.RequestUri.AbsolutePath.EndsWith("/index.json", StringComparison.Ordinal)
+                ? /*lang=json,strict*/ """{ "version": "3.0.0", "resources": [{ "@id": "https://feed.test/query", "@type": "SearchQueryService/3.5.0" }] }"""
+                : SearchResponse;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(content, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    private sealed class CancellingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
+    }
+
+    private sealed class ForeignSearchEndpointHandler : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    /*lang=json,strict*/ """{ "version": "3.0.0", "resources": [{ "@id": "https://search.attacker.test/query", "@type": "SearchQueryService/3.5.0" }] }""",
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        }
+    }
+
+    private sealed class ForeignRedirectHandler : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.Found);
+            response.Headers.Location = new Uri("https://redirect.attacker.test/v3/index.json");
+            return Task.FromResult(response);
         }
     }
 }

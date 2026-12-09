@@ -9,7 +9,7 @@ Quick orientation for AI coding agents (GitHub Copilot, Claude, Cursor, etc.) wo
 
 ## Project at a Glance
 
-- **Revela** — Static site generator for photographers, built on **.NET 10 / C# 14**.
+- **Revela** — Static site generator for photographers, built on **.NET 11 / C# 15**.
 - **Status:** Pre-release — **no backward compatibility required**. Rename, restructure, refactor freely.
 - **Architecture:** Vertical Slice + Plugin System (NuGet-loaded via `IPackageSource`).
 - **Two entry points:**

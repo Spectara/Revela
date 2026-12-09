@@ -3,36 +3,89 @@ using Spectara.Revela.Core.Abstractions;
 namespace Spectara.Revela.Core.Services;
 
 /// <summary>
-/// Outcome of <see cref="PackageInstallService.InstallAsync"/>.
-/// </summary>
-public enum PackageInstallStatus
-{
-    /// <summary>The package was installed and declared.</summary>
-    Installed,
-
-    /// <summary>The package could not be downloaded or extracted.</summary>
-    Failed,
-
-    /// <summary>The package's nuspec does not declare the required package type; nothing was written or declared.</summary>
-    WrongPackageType,
-
-    /// <summary>The package was installed, but declaring it failed; the installed files are kept.</summary>
-    DeclarationFailed,
-
-    /// <summary>No package installer is available (Standalone edition).</summary>
-    InstallerUnavailable
-}
-
-/// <summary>
 /// Result of <see cref="PackageInstallService.InstallAsync"/>.
 /// </summary>
-/// <param name="Status">The outcome.</param>
-/// <param name="Package">
-/// The installed package; for <see cref="PackageInstallStatus.WrongPackageType"/> the package's identity and
-/// declared types (nothing was written).
-/// </param>
-/// <param name="Error">Why declaring the package failed (<see cref="PackageInstallStatus.DeclarationFailed"/>).</param>
-public sealed record PackageInstallResult(PackageInstallStatus Status, InstalledPackage? Package = null, string? Error = null);
+/// <remarks>
+/// Package data is present only for the installed, wrong-package-type and declaration-failed cases.
+/// A default value has no case (<see cref="Value"/> is <see langword="null"/>).
+/// </remarks>
+public readonly union PackageInstallResult(
+    PackageInstalled,
+    PackageInstallFailed,
+    PackageWrongPackageType,
+    PackageDeclarationFailed,
+    PackageInstallerUnavailable) : IEquatable<PackageInstallResult>
+{
+    /// <inheritdoc />
+    public bool Equals(PackageInstallResult other) => Equals(Value, other.Value);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is PackageInstallResult other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Value?.GetHashCode() ?? 0;
+
+    /// <summary>Tests whether two package install results are value-equal.</summary>
+    public static bool operator ==(PackageInstallResult left, PackageInstallResult right) => left.Equals(right);
+
+    /// <summary>Tests whether two package install results are not value-equal.</summary>
+    public static bool operator !=(PackageInstallResult left, PackageInstallResult right) => !left.Equals(right);
+}
+
+/// <summary>The package was installed and declared.</summary>
+public sealed record PackageInstalled
+{
+    /// <summary>Creates an installed result.</summary>
+    public PackageInstalled(InstalledPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        Package = package;
+    }
+
+    /// <summary>The installed package.</summary>
+    public InstalledPackage Package { get; }
+}
+
+/// <summary>The package could not be downloaded or extracted.</summary>
+public sealed record PackageInstallFailed;
+
+/// <summary>
+/// The package's nuspec does not declare the required package type; nothing was written or declared.
+/// </summary>
+public sealed record PackageWrongPackageType
+{
+    /// <summary>Creates a wrong-package-type result.</summary>
+    public PackageWrongPackageType(InstalledPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        Package = package;
+    }
+
+    /// <summary>The package identity and declared types.</summary>
+    public InstalledPackage Package { get; }
+}
+
+/// <summary>The package was installed, but declaring it failed; the installed files are kept.</summary>
+public sealed record PackageDeclarationFailed
+{
+    /// <summary>Creates a declaration-failed result.</summary>
+    public PackageDeclarationFailed(InstalledPackage package, string error)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(error);
+        Package = package;
+        Error = error;
+    }
+
+    /// <summary>The installed package whose declaration failed.</summary>
+    public InstalledPackage Package { get; }
+
+    /// <summary>Why declaring the package failed.</summary>
+    public string Error { get; }
+}
+
+/// <summary>No package installer is available (Standalone edition).</summary>
+public sealed record PackageInstallerUnavailable;
 
 /// <summary>
 /// The single install/uninstall flow behind <c>plugin install</c>, <c>theme install</c>, the setup
@@ -108,25 +161,26 @@ public sealed class PackageInstallService
     {
         if (installer is null)
         {
-            return new PackageInstallResult(PackageInstallStatus.InstallerUnavailable);
+            return new PackageInstallerUnavailable();
         }
 
         var result = await installer.InstallAsync(packageId, requiredPackageType, version, source, cancellationToken);
-        if (result.Status != PackageInstallStatus.Installed || result.Package is not { } package)
+        if (result is not PackageInstalled installed)
         {
             return result;
         }
 
+        var package = installed.Package;
         try
         {
             await declarations.DeclareAsync(package.Id, package.Version, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new PackageInstallResult(PackageInstallStatus.DeclarationFailed, package, $"{declarations.TargetPath}: {ex.Message}");
+            return new PackageDeclarationFailed(package, $"{declarations.TargetPath}: {ex.Message}");
         }
 
-        return new PackageInstallResult(PackageInstallStatus.Installed, package);
+        return new PackageInstalled(package);
     }
 
     /// <summary>

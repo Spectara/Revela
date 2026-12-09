@@ -151,7 +151,7 @@ public sealed class CalendarBuilderTests
         var culture = CultureInfo.GetCultureInfo("de-DE");
         var result = CalendarBuilder.Build([], 1, Today, CalendarMode.Days, DefaultLabels, culture);
 
-        Assert.IsTrue(result.Months[0].Name.StartsWith('M'));
+        Assert.IsTrue(result.Months[0].Name.StartsWith('M', StringComparison.Ordinal));
         Assert.IsTrue(result.Months[0].Name.Contains("2026", StringComparison.Ordinal));
     }
 

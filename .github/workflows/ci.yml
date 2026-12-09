@@ -82,7 +82,7 @@ jobs:
         run: dotnet format Spectara.Revela.slnx --verify-no-changes --no-restore --verbosity minimal
 
       - name: Run Tests
-        run: dotnet test --solution Spectara.Revela.slnx --no-build -c Release --report-trx --results-directory ./TestResults --coverage --coverage-settings coverage.config --coverage-output-format cobertura
+        run: dotnet test --solution Spectara.Revela.slnx --no-build -c Release --report-trx --results-directory ./TestResults --results-directory-layout per-module --coverage --coverage-settings coverage.config --coverage-output-format cobertura
 
       - name: Upload Test Results
         if: always()
@@ -127,7 +127,7 @@ jobs:
         run: dotnet build Spectara.Revela.slnx --no-restore -c Release
 
       - name: Run Tests
-        run: dotnet test --solution Spectara.Revela.slnx --no-build -c Release --report-trx --results-directory ./TestResults
+        run: dotnet test --solution Spectara.Revela.slnx --no-build -c Release --report-trx --results-directory ./TestResults --results-directory-layout per-module
 
       - name: Upload Test Results
         if: always()

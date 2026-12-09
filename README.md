@@ -6,11 +6,11 @@
 
 **Reveal your stories through beautiful portfolios**
 
-Modern static site generator for photographers — fast, beautiful output, no quality trade-offs. Built with .NET 10.
+Modern static site generator for photographers — fast, beautiful output, no quality trade-offs. Built with .NET 11.
 
 [![CI](https://github.com/spectara/revela/actions/workflows/ci.yml/badge.svg)](https://github.com/spectara/revela/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
+[![.NET 11](https://img.shields.io/badge/.NET-11.0-512BD4)](https://dotnet.microsoft.com/)
 
 🌐 **[revela.website](https://revela.website)** — Documentation & Demo
 
@@ -100,7 +100,7 @@ Starts a local static preview server at `http://localhost:8080` — open that UR
 | --------------- | ------------------------------------------------- | --------------------------------------------------- |
 | **Standalone**  | Most users — single binary, all plugins built in  | [Download](https://revela.website/pages/downloads/) |
 | **Full**        | Want to add custom plugins, manage them via NuGet | [Download](https://revela.website/pages/downloads/) |
-| **.NET Tool**   | You already have the .NET 10 SDK                  | `.nupkg` from [GitHub Releases](https://github.com/spectara/revela/releases) (see below) |
+| **.NET Tool**   | You already have the .NET 11 SDK                  | `.nupkg` from [GitHub Releases](https://github.com/spectara/revela/releases) (see below) |
 | **From Source** | Contributors                                      | See [Setup Guide](docs/setup.md)                    |
 
 > [!IMPORTANT]
@@ -147,7 +147,9 @@ Visit **[revela.website/docs](https://revela.website/docs/)** for the full docum
 - **[Creating Pages](https://revela.website/docs/guide/pages/)** — Gallery, text, and statistics pages
 - **[Theme Customization](https://revela.website/docs/guide/themes/)** — Extract and customize themes
 
-**Offline/GitHub:** [docs/](docs/) folder contains the same documentation in Markdown.
+The website is the single home for product documentation. The repository
+[`docs/`](docs/) directory is contributor documentation for working on Revela
+itself.
 
 ## 🛠️ For Developers
 

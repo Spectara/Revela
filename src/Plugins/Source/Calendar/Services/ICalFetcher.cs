@@ -1,4 +1,5 @@
 using System.Globalization;
+
 using Spectara.Revela.Sdk.Validation;
 
 namespace Spectara.Revela.Plugins.Source.Calendar.Services;
@@ -10,20 +11,16 @@ internal sealed partial class ICalFetcher(
     HttpClient httpClient,
     ILogger<ICalFetcher> logger)
 {
-    /// <summary>
-    /// Maximum accepted size of an iCal feed (10 MB). Real booking/holiday feeds are a few
-    /// hundred KB at most; the cap stops a misbehaving or hostile server from filling the disk.
-    /// </summary>
     internal const long MaxFeedBytes = 10 * 1024 * 1024;
 
     /// <summary>
-    /// Fetches an iCal feed from a URL and saves it to the specified path.
+    /// Downloads the feed at <paramref name="url"/> to <paramref name="outputPath"/> below <paramref name="sourceDirectory"/>.
     /// </summary>
-    /// <param name="url">The iCal feed URL.</param>
-    /// <param name="outputPath">Absolute path to write the .ics file to.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Number of bytes written.</returns>
-    public async Task<long> FetchAsync(string url, string outputPath, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// <paramref name="sourceDirectory"/> is the trust boundary: links below it are rejected,
+    /// links in its ancestors are allowed.
+    /// </remarks>
+    public async Task<long> FetchAsync(string url, string sourceDirectory, string outputPath, CancellationToken cancellationToken = default)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || !UrlSafety.IsSafeOutboundUrl(uri, allowHttp: true))
@@ -45,8 +42,14 @@ internal sealed partial class ICalFetcher(
         }
 
         var destination = Path.GetFullPath(outputPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        var temporaryPath = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var destinationDirectory = Path.GetDirectoryName(destination) ?? throw new InvalidOperationException("The calendar output directory could not be determined.");
+        timeout.Token.ThrowIfCancellationRequested();
+        ValidateNoReparsePoints(sourceDirectory, destinationDirectory);
+        Directory.CreateDirectory(destinationDirectory);
+
+        var temporaryPath = Path.Combine(destinationDirectory, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
+        ValidateAtomicTarget(sourceDirectory, destination, temporaryPath);
+
         try
         {
             long bytesWritten;
@@ -59,7 +62,6 @@ internal sealed partial class ICalFetcher(
                 }
                 catch (Exception ex) when (limitedStream.LimitExceeded && ex is not OperationCanceledException)
                 {
-                    // HttpContent may wrap the IOException thrown by the stream; report the limit instead.
                     throw FeedTooLarge(uri.Host);
                 }
 
@@ -67,6 +69,7 @@ internal sealed partial class ICalFetcher(
             }
 
             timeout.Token.ThrowIfCancellationRequested();
+            ValidateAtomicTarget(sourceDirectory, destination, temporaryPath);
             File.Move(temporaryPath, destination, overwrite: true);
             LogFetched(outputPath, bytesWritten);
             return bytesWritten;
@@ -108,6 +111,7 @@ internal sealed partial class ICalFetcher(
                 {
                     throw new HttpRequestException("Calendar redirect contains an invalid location.");
                 }
+
                 if (redirects >= 5 || location is null || !Uri.TryCreate(uri, location, out var next) ||
                     !UrlSafety.IsSafeOutboundUrl(next, allowHttp: true) ||
                     (uri.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps))
@@ -117,6 +121,70 @@ internal sealed partial class ICalFetcher(
 
                 uri = next;
             }
+        }
+    }
+
+    private static void ValidateAtomicTarget(string sourceDirectory, string destinationPath, string temporaryPath)
+    {
+        var destinationFull = Path.GetFullPath(destinationPath);
+        var temporaryFull = Path.GetFullPath(temporaryPath);
+
+        var destinationDirectory = Path.GetDirectoryName(destinationFull) ?? throw new InvalidOperationException("The calendar output directory could not be determined.");
+        var temporaryDirectory = Path.GetDirectoryName(temporaryFull) ?? throw new InvalidOperationException("The calendar temporary file directory could not be determined.");
+
+        if (!string.Equals(
+                temporaryDirectory,
+                destinationDirectory,
+                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Calendar download temporary files must stay beside their destination.");
+        }
+
+        ValidateNoReparsePoints(sourceDirectory, destinationFull);
+        ValidateNoReparsePoints(sourceDirectory, temporaryFull);
+
+        if (Directory.Exists(destinationFull))
+        {
+            throw new InvalidOperationException("Calendar destination must be a file path, not a directory.");
+        }
+    }
+
+    private static void ValidateNoReparsePoints(string sourceDirectory, string path)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceDirectory));
+        var candidate = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        while (!string.Equals(candidate, root, comparison))
+        {
+            var attributes = GetPathAttributes(candidate);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidOperationException("Calendar output paths cannot contain reparse points or links.");
+            }
+
+            var parent = Path.GetDirectoryName(candidate);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, candidate, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Calendar output must remain under the source directory.");
+            }
+
+            candidate = parent;
+        }
+    }
+
+    private static FileAttributes GetPathAttributes(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return 0;
         }
     }
 
@@ -140,11 +208,6 @@ internal sealed partial class ICalFetcher(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not remove temporary calendar download. The previous output file was retained; inspect temporary files in its directory.")]
     private partial void LogTemporaryCleanupFailed();
 
-    /// <summary>
-    /// Write-only pass-through that fails once more than <paramref name="maxBytes"/> are written.
-    /// Bounding the destination keeps <see cref="HttpContent.CopyToAsync(Stream, CancellationToken)"/>
-    /// streaming (no buffering) for any content implementation. Does not dispose <paramref name="inner"/>.
-    /// </summary>
     private sealed class SizeLimitedWriteStream(Stream inner, long maxBytes) : Stream
     {
         private long written;

@@ -4,7 +4,7 @@
 # UPDATED:     2026-04-29 — Added C# 14 + .NET 10 rules, missing CA rules,
 #                            section cleanup, doc links
 # RESPONSIBLE: Kirsten Kluge / Spectara
-# PROJECTS:    .NET 10, C# 14, Revela Static Site Generator
+# PROJECTS:    .NET 11, C# 15, Revela Static Site Generator
 # ==============================================================================
 #
 # Note: TreatWarningsAsErrors=true (Directory.Build.props) means every `warning`
@@ -289,7 +289,7 @@ dotnet_diagnostic.CA1860.severity = warning
 # https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1867
 # CA1865/CA1866/CA1867: Use char overload of StartsWith/EndsWith/IndexOf
 # Reason: Faster than string overload for single-char checks
-# Aligns with our convention: `StartsWith('-')` not `StartsWith("-", StringComparison.Ordinal)`
+# Aligns with our convention: `StartsWith('-', StringComparison.Ordinal)` for a single character
 dotnet_diagnostic.CA1865.severity = warning
 dotnet_diagnostic.CA1866.severity = warning
 dotnet_diagnostic.CA1867.severity = warning

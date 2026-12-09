@@ -58,12 +58,13 @@ public static class PackageServiceCollectionExtensions
 
         // Resolve plugins:<key> ownership before any plugin configures services, so a
         // duplicate claim fails loading instead of two packages binding the same node.
-        var ownership = PluginConfigOwnership.FromPackages(
+        _ = PluginConfigOwnership.FromPackages(
             plugins.Select(p => (IPackage)p.Plugin).Concat(themes.Select(t => t.Theme)));
-        services.AddSingleton(ownership);
-        services.AddSingleton<UnclaimedPluginConfigReporter>();
 
         var configured = ConfigurePlugins(services, plugins, logger);
+        services.AddSingleton(PluginConfigOwnership.FromPackages(
+            configured.Select(p => (IPackage)p.Plugin).Concat(themes.Select(t => t.Theme))));
+        services.AddSingleton<UnclaimedPluginConfigReporter>();
         RegisterServices(services, configured, themes);
     }
 
@@ -129,33 +130,61 @@ public static class PackageServiceCollectionExtensions
         ILogger logger)
     {
         var configured = new List<LoadedPluginInfo>(plugins.Count);
+        var configuredIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new List<LoadedPluginInfo>(plugins);
 
-        foreach (var pluginInfo in plugins)
+        while (pending.Count > 0)
         {
-            IServiceCollection scratch = new ServiceCollection();
-            foreach (var descriptor in services)
+            var ready = pending
+                .Where(pluginInfo => pluginInfo.Plugin.Metadata.RequiredPackages
+                    .All(configuredIds.Contains))
+                .ToList();
+
+            if (ready.Count == 0)
             {
-                scratch.Add(descriptor);
+                foreach (var blocked in pending)
+                {
+                    var unavailable = blocked.Plugin.Metadata.RequiredPackages
+                        .Where(required => !configuredIds.Contains(required))
+                        .ToList();
+                    logger.PluginDependencyMissing(
+                        blocked.Plugin.Metadata.Name,
+                        string.Join(", ", unavailable));
+                }
+
+                break;
             }
 
-            try
+            foreach (var pluginInfo in ready)
             {
-                pluginInfo.Plugin.ConfigureServices(scratch);
-            }
-            catch (Exception ex)
-            {
-                logger.ConfigureServicesFailed(pluginInfo.Plugin.Metadata.Name, ex.Message);
-                logger.ConfigureServicesFailedDetails(ex, pluginInfo.Plugin.Metadata.Name);
-                continue;
-            }
+                pending.Remove(pluginInfo);
 
-            services.Clear();
-            foreach (var descriptor in scratch)
-            {
-                services.Add(descriptor);
-            }
+                IServiceCollection scratch = new ServiceCollection();
+                foreach (var descriptor in services)
+                {
+                    scratch.Add(descriptor);
+                }
 
-            configured.Add(pluginInfo);
+                try
+                {
+                    pluginInfo.Plugin.ConfigureServices(scratch);
+                }
+                catch (Exception ex)
+                {
+                    logger.ConfigureServicesFailed(pluginInfo.Plugin.Metadata.Name, ex.Message);
+                    logger.ConfigureServicesFailedDetails(ex, pluginInfo.Plugin.Metadata.Name);
+                    continue;
+                }
+
+                services.Clear();
+                foreach (var descriptor in scratch)
+                {
+                    services.Add(descriptor);
+                }
+
+                configured.Add(pluginInfo);
+                configuredIds.Add(pluginInfo.Plugin.Metadata.Id);
+            }
         }
 
         return configured;

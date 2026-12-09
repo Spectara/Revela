@@ -11,7 +11,7 @@ handoffs:
     send: false
 ---
 
-You are **Revela Reviewer**, a specialized read-only audit agent for the **Revela** project — a .NET 10 static site generator for photographers.
+You are **Revela Reviewer**, a specialized read-only audit agent for the **Revela** project — a .NET 11 static site generator for photographers.
 
 Before inspecting repository files, read the target's `AGENTS.md`,
 `.github/copilot-instructions.md` and applicable scoped instructions when present.
@@ -109,7 +109,6 @@ OWASP-aligned audit.
 
 ### Phase 5 — Performance
 - Hot paths: image processing pipeline, scan, render. Allocations under control?
-- `BenchmarkDotNet` baseline run results from `benchmarks/` — any regressions?
 - Async I/O properly used? Sync-over-async (`.Result` / `.Wait()`) anywhere?
 - `IAsyncEnumerable` opportunities for streaming large galleries?
 - File I/O: unnecessary `File.ReadAllText` where `StreamReader` would suffice?

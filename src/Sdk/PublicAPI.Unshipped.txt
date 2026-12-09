@@ -385,19 +385,11 @@ Spectara.Revela.Sdk.Configuration.SortingConfig.Images.get -> Spectara.Revela.Sd
 Spectara.Revela.Sdk.Configuration.SortingConfig.Images.set -> void
 Spectara.Revela.Sdk.Configuration.SortingConfig.SortingConfig() -> void
 Spectara.Revela.Sdk.Configuration.ThemeConfig
-Spectara.Revela.Sdk.Configuration.ThemeConfig.Images.get -> Spectara.Revela.Sdk.Configuration.ThemeImagesConfig!
-Spectara.Revela.Sdk.Configuration.ThemeConfig.Images.set -> void
 Spectara.Revela.Sdk.Configuration.ThemeConfig.Name.get -> string!
 Spectara.Revela.Sdk.Configuration.ThemeConfig.Name.set -> void
 Spectara.Revela.Sdk.Configuration.ThemeConfig.PhotoViewer.get -> Spectara.Revela.Sdk.Models.PhotoViewerMode?
 Spectara.Revela.Sdk.Configuration.ThemeConfig.PhotoViewer.set -> void
 Spectara.Revela.Sdk.Configuration.ThemeConfig.ThemeConfig() -> void
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig.ResizeMode.get -> string!
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig.ResizeMode.set -> void
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig.Sizes.get -> System.Collections.Generic.IReadOnlyList<int>!
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig.Sizes.set -> void
-Spectara.Revela.Sdk.Configuration.ThemeImagesConfig.ThemeImagesConfig() -> void
 Spectara.Revela.Sdk.ErrorPanels
 Spectara.Revela.Sdk.Hosting.HostKind
 Spectara.Revela.Sdk.Hosting.HostKind.Full = 0 -> Spectara.Revela.Sdk.Hosting.HostKind
@@ -778,7 +770,6 @@ virtual Spectara.Revela.Sdk.Abstractions.PackageMetadata.<Clone>$() -> Spectara.
 virtual Spectara.Revela.Sdk.Abstractions.PackageMetadata.EqualityContract.get -> System.Type!
 virtual Spectara.Revela.Sdk.Abstractions.PackageMetadata.Equals(Spectara.Revela.Sdk.Abstractions.PackageMetadata? other) -> bool
 virtual Spectara.Revela.Sdk.Abstractions.PackageMetadata.PrintMembers(System.Text.StringBuilder! builder) -> bool
-static Spectara.Revela.Sdk.Configuration.ThemeConfig.ResolveName(string? name) -> string!
 const Spectara.Revela.Sdk.Artifacts.CoreArtifacts.Owner = "core" -> string!
 Spectara.Revela.Sdk.Artifacts.ArtifactId.Owner.get -> string!
 Spectara.Revela.Sdk.Artifacts.ArtifactKind

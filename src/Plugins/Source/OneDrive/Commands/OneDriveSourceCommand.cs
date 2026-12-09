@@ -129,8 +129,8 @@ internal sealed partial class OneDriveSourceCommand(
                 return 1;
             }
 
-            // Output to project's source directory
-            var outputDirectory = pathResolver.SourcePath;
+            var sourceDirectory = pathResolver.SourcePath;
+            var outputDirectory = pathResolver.OutputPath;
 
             // Determine concurrency (Config > Default)
             // Most users never need to change this - sensible default works for typical home internet
@@ -138,6 +138,7 @@ internal sealed partial class OneDriveSourceCommand(
 
             AnsiConsole.MarkupLine($"{OutputMarkers.Info} Downloading from OneDrive...");
             AnsiConsole.MarkupLine($"[dim]Share URL:[/] {Markup.Escape(SharedLinkProvider.RedactShareUrl(shareUrl))}");
+            AnsiConsole.MarkupLine($"[dim]Source:[/] {Markup.Escape(sourceDirectory)}");
             AnsiConsole.MarkupLine($"[dim]Output:[/] {Markup.Escape(outputDirectory)}");
             AnsiConsole.MarkupLine($"[dim]Concurrency:[/] {concurrency} parallel downloads");
             AnsiConsole.WriteLine();
@@ -169,7 +170,7 @@ internal sealed partial class OneDriveSourceCommand(
 
             var analysis = DownloadAnalyzer.Analyze(
                 allItems,
-                outputDirectory,
+                sourceDirectory,
                 includePatterns,
                 excludePatterns,
                 includeOrphans: cleanup,
@@ -196,7 +197,7 @@ internal sealed partial class OneDriveSourceCommand(
             {
                 var confirmed = options.AssumeYes || await AnsiConsole.ConfirmAsync(
                     $"[yellow]Delete {analysis.OrphanedFiles.Count} orphaned file(s)?[/]",
-                    defaultValue: true,
+                    defaultValue: false,
                     cancellationToken);
                 if (!confirmed)
                 {
@@ -206,7 +207,7 @@ internal sealed partial class OneDriveSourceCommand(
                 {
                     foreach (var file in analysis.OrphanedFiles)
                     {
-                        DeleteOrphanedFile(outputDirectory, file);
+                        DeleteOrphanedFile(sourceDirectory, file);
                     }
                     AnsiConsole.MarkupLine($"{OutputMarkers.Success} Deleted {analysis.OrphanedFiles.Count} orphaned file(s)");
                 }
@@ -223,20 +224,20 @@ internal sealed partial class OneDriveSourceCommand(
             AnsiConsole.WriteLine();
             var itemsToDownload = analysis.ItemsToDownload.ToList();
             var downloadedFiles = consoleCapabilities.CanRenderLive
-                ? await DownloadWithProgressBarAsync(itemsToDownload, outputDirectory, concurrency, cancellationToken)
-                : await DownloadItemsAsync(itemsToDownload, outputDirectory, concurrency, new PlainProgressReporter("Downloaded"), cancellationToken);
+                ? await DownloadWithProgressBarAsync(itemsToDownload, sourceDirectory, concurrency, cancellationToken)
+                : await DownloadItemsAsync(itemsToDownload, sourceDirectory, concurrency, new PlainProgressReporter("Downloaded"), cancellationToken);
 
             // Success message
             var panel = new Panel(
                 $"[green]Downloaded {downloadedFiles.Count} file(s)![/]\n\n" +
-                $"[bold]Files saved to:[/] [cyan]{Markup.Escape(outputDirectory)}[/]\n\n" +
+                $"[bold]Files saved to:[/] [cyan]{Markup.Escape(sourceDirectory)}[/]\n\n" +
                 $"[dim]Statistics:[/]\n" +
                 $"  + New: {analysis.Statistics.NewFiles}\n" +
                 $"  ~ Updated: {analysis.Statistics.ModifiedFiles}\n" +
                 $"  = Unchanged: {analysis.Statistics.UnchangedFiles}\n\n" +
                 $"[dim]Next steps:[/]\n" +
                 $"1. Run [cyan]revela generate all[/] to process your content\n" +
-                $"2. Check output in [cyan]output/[/] directory"
+                $"2. Check output in [cyan]{Markup.Escape(outputDirectory)}[/] directory"
             )
             .WithHeader("[bold green]Success[/]")
             .WithSuccessStyle();

@@ -20,12 +20,13 @@ public static class ProjectPaths
 {
     private const int MaxOwnerLength = 64;
 
-    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.Ordinal)
-    {
+    private static readonly HashSet<string> ReservedDeviceNames =
+    [
+        with(StringComparer.Ordinal),
         "con", "prn", "aux", "nul",
         "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
         "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-    };
+    ];
 
     /// <summary>
     /// Revela's own folder in the project (<c>.revela</c>). Holds one folder per owner;

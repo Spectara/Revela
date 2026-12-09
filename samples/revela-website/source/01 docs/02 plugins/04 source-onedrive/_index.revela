@@ -122,7 +122,7 @@ In the Full edition, run `revela plugin install Source.OneDrive` first. You can 
 | Option | Required | Default | Description |
 |--------|----------|---------|-------------|
 | `shareUrl` | Yes | – | OneDrive shared folder URL |
-| `defaultConcurrency` | No | `4` | Parallel downloads (increase for fast connections) |
+| `defaultConcurrency` | No | CPU-based | Parallel downloads; set `1`–`100` to override auto-detection |
 | `includePatterns` | No | All files | File-name patterns to download (`*`, `?`, case-insensitive) |
 | `excludePatterns` | No | None | File-name patterns to skip; exclusion wins over inclusion |
 

@@ -33,7 +33,7 @@ internal sealed partial class ImageStateStore(
     private const string FileName = "images.json";
 
     private readonly Lock stateLock = new();
-    private Dictionary<string, ProcessedImage> images = new(StringComparer.Ordinal);
+    private Dictionary<string, ProcessedImage> images = [with(StringComparer.Ordinal)];
 
     /// <summary>
     /// Loads the state of the current project, replacing what is held in memory.
@@ -101,7 +101,11 @@ internal sealed partial class ImageStateStore(
             snapshot = [.. images];
         }
 
-        await WriteAsync(GetStatePath(projectEnvironment.Value.Path), snapshot, cancellationToken);
+        await WriteAsync(
+            projectEnvironment.Value.Path,
+            GetStatePath(projectEnvironment.Value.Path),
+            snapshot,
+            cancellationToken);
     }
 
     /// <summary>Gets the state file path of a project.</summary>
@@ -152,11 +156,34 @@ internal sealed partial class ImageStateStore(
     }
 
     private static async Task WriteAsync(
+        string projectPath,
         string statePath,
         IEnumerable<KeyValuePair<string, ProcessedImage>> entries,
         CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
+        var stateDirectory = Path.GetDirectoryName(statePath)!;
+        if (!PathContainment.TryValidateContainedPath(
+                projectPath,
+                stateDirectory,
+                allowContainer: false,
+                out _,
+                out var stateDirectoryError))
+        {
+            throw new IOException($"Image state directory is unsafe: {stateDirectoryError}");
+        }
+
+        Directory.CreateDirectory(stateDirectory);
+        if (!PathContainment.TryValidateContainedPath(
+                projectPath,
+                statePath,
+                allowContainer: false,
+                out var safeStatePath,
+                out var statePathError))
+        {
+            throw new IOException($"Image state path is unsafe: {statePathError}");
+        }
+
+        statePath = safeStatePath;
         var document = new ImageStateDocument
         {
             Version = CurrentVersion,

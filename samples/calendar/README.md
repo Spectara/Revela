@@ -24,9 +24,12 @@ Both pages include `.ics` files with sample bookings. The iCal data covers:
 
 ## Running
 
-```bash
-cd samples/calendar
-dotnet run --project ../../src/Cli -- generate calendar
+```powershell
+Push-Location samples/calendar
+dotnet run --project ../../src/Cli.Embedded -- generate all
+Pop-Location
 ```
 
-This generates `calendar.json` files in `.revela/calendar/` — the data pipeline input for `generate pages`.
+This runs the Calendar plugin before page rendering. It writes `calendar.json`
+files below `.revela/calendar/`, then renders the availability and schedule
+pages. To rebuild only that plugin data, run `generate calendar`.

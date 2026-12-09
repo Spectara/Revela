@@ -43,7 +43,7 @@ public sealed class DependenciesConfig
     /// <c>"latest"</c> resolves to the newest stable version (prereleases only for
     /// prerelease hosts).
     /// </remarks>
-    public Dictionary<string, string?> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string?> Packages { get; } = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>
     /// Additional NuGet feeds: name → URL or folder path.
@@ -53,5 +53,5 @@ public sealed class DependenciesConfig
     /// appear here. Relative folder paths are resolved relative to the file that declares
     /// them. Feeds declared only in <c>project.json</c> require explicit consent before use.
     /// </remarks>
-    public Dictionary<string, string> Feeds { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> Feeds { get; } = [with(StringComparer.OrdinalIgnoreCase)];
 }

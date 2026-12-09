@@ -53,10 +53,6 @@ Spectara.Revela/
 │       │   └── OneDrive/
 │       └── Statistics/
 │
-├── benchmarks/                     # Performance benchmarks
-│   ├── Directory.Build.props       # Inserts "Benchmarks" segment, relaxes analysis
-│   └── ImageProcessing/
-│
 ├── samples/                        # Example projects (not in solution)
 │   ├── showcase/                   # Feature demo (Git-tracked test images)
 │   ├── onedrive/                   # Real-world OneDrive source
@@ -110,7 +106,6 @@ Each subfolder's `Directory.Build.props` inserts its segment between the prefix 
 | `src/Themes/` | `Themes` | `Spectara.Revela.Themes.Lumina` |
 | `tests/` | `Tests` | `Spectara.Revela.Tests.Core` |
 | `tests/Plugins/` | `Tests.Plugins` | `Spectara.Revela.Tests.Plugins.Compress` |
-| `benchmarks/` | `Benchmarks` | `Spectara.Revela.Benchmarks.ImageProcessing` |
 
 **Exceptions:**
 - `src/Cli/` overrides `AssemblyName` to `revela` (executable name)
@@ -124,7 +119,7 @@ Central configuration inherited by **all** projects:
 
 - **`RevelaNamespacePrefix`** — `Spectara.Revela` (single source of truth)
 - **`AssemblyName`** / **`RootNamespace`** — auto-generated from prefix + project name
-- **Target framework** — `net10.0`, C# 14, nullable enabled
+- **Target framework** — `net11.0`, C# 15, nullable enabled
 - **Code analysis** — `TreatWarningsAsErrors`, `EnableNETAnalyzers`, `AnalysisLevel=latest-all`
 - **Package metadata** — Authors, License, Repository URL, etc.
 - **Versioning** — `VersionPrefix` with `-dev` suffix in Debug
@@ -169,7 +164,6 @@ Each subfolder's props file follows the same pattern:
 | `src/Themes/` | `PackageId = $(AssemblyName)` |
 | `tests/` | `IsPackable = false`, custom output paths (`Tests.{Name}`) |
 | `tests/Plugins/` | *(inherits from tests/)* |
-| `benchmarks/` | `IsPackable = false`, relaxed analysis (`TreatWarningsAsErrors = false`) |
 
 ### Output Path Collision Avoidance
 
@@ -199,9 +193,3 @@ Tests and source projects can share the same `MSBuildProjectName` (e.g., both `s
 1. Create folder and `{Name}.csproj` — namespace becomes `Spectara.Revela.Tests.{Name}`
 2. `IsPackable`, `InternalsVisibleTo`, and output paths are handled by Directory.Build.props
 3. Add to `Spectara.Revela.slnx`
-
-### New benchmark (`benchmarks/{Name}/`)
-
-1. Create folder and `{Name}.csproj` with `<OutputType>Exe</OutputType>`
-2. Namespace becomes `Spectara.Revela.Benchmarks.{Name}` automatically
-3. Code analysis is relaxed (no warnings-as-errors)

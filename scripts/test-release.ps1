@@ -13,7 +13,7 @@
     7. Test generate all + individual pipeline steps (scan, pages, images)
     8. Test clean (all + individual), compress, idempotency
     9. Test .NET Tool package install/uninstall
-    10. Optionally test OneDrive sync with real download
+    10. Optionally sync the OneDrive sample and verify the generated site
 
 .PARAMETER Version
     Version number for the test build (default: 0.0.0-test)
@@ -22,7 +22,7 @@
     Skip running unit tests (faster iteration)
 
 .PARAMETER IncludeOneDrive
-    Also test OneDrive sync (requires network + valid share URL)
+    Test OneDrive sync and generation from the downloaded files (requires a valid share and network access)
 
 .PARAMETER RuntimeIdentifier
     Target runtime (default: current OS and OS architecture; cross-runtime tests fail)
@@ -47,7 +47,7 @@
 
 .EXAMPLE
     .\scripts\test-release.ps1 -IncludeOneDrive
-    # Full test including OneDrive download
+    # Full test including OneDrive download and site generation
 
 .EXAMPLE
     .\scripts\test-release.ps1 -Version "1.0.0-beta.1"
@@ -168,14 +168,15 @@ function Get-InputHashes {
 }
 
 function Assert-GeneratedOutput {
-    $outputDir = Join-Path $SampleProjectDir 'output'
-    $expectedPaths = @('index.html', '_assets/main.css')
-    if ($Variant -ne 'Standalone') { $expectedPaths += @('test-gallery/index.html', 'test-stats/index.html', 'about/index.html') }
-    else {
-        # Native AOT trims Scriban's built-in functions to the ones the theme templates use, so the
-        # Standalone run must render every template kind: statistics (heatmap), photo pages, 404.
-        $expectedPaths += @('galleries/statistics/index.html', 'photo/landscapes/ocean-sunset/index.html', '404.html')
-    }
+    param(
+        [string]$ProjectDirectory,
+        [int]$MinimumImages,
+        [int]$MinimumVariants,
+        [string[]]$AdditionalPages = @()
+    )
+
+    $outputDir = Join-Path $ProjectDirectory 'output'
+    $expectedPaths = @('index.html', '_assets/main.css') + $AdditionalPages
     foreach ($relativePath in $expectedPaths) {
         $path = Join-Path $outputDir $relativePath
         if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
@@ -187,13 +188,27 @@ function Assert-GeneratedOutput {
     }
     $imageFiles = @(Get-ChildItem -LiteralPath (Join-Path $outputDir 'images') -Recurse -File | Where-Object { $_.Extension -in @('.jpg', '.webp', '.avif') })
     $imageDirectories = @($imageFiles.DirectoryName | Sort-Object -Unique)
-    if ($imageFiles.Count -lt 228 -or $imageDirectories.Count -lt 14 -or @($imageFiles | Where-Object Length -eq 0).Count -gt 0) {
-        throw "Expected at least 14 images and 228 nonempty variants, found $($imageDirectories.Count) images / $($imageFiles.Count) variants."
+    if ($imageFiles.Count -lt $MinimumVariants -or $imageDirectories.Count -lt $MinimumImages -or @($imageFiles | Where-Object Length -eq 0).Count -gt 0) {
+        throw "Expected at least $MinimumImages images and $MinimumVariants nonempty variants, found $($imageDirectories.Count) images / $($imageFiles.Count) variants."
     }
     Write-Success "Output verified: $($expectedPaths.Count) required assets/pages, $($imageDirectories.Count) images, $($imageFiles.Count) nonempty variants"
 }
 
+function Assert-ShowcaseOutput {
+    $additionalPages = if ($Variant -ne 'Standalone') {
+        @('test-gallery/index.html', 'test-stats/index.html', 'about/index.html')
+    } else {
+        # Native AOT trims Scriban's built-in functions to the ones the theme templates use, so the
+        # Standalone run must render every template kind: statistics (heatmap), photo pages, 404.
+        @('galleries/statistics/index.html', 'photo/landscapes/ocean-sunset/index.html', '404.html')
+    }
+    Assert-GeneratedOutput -ProjectDirectory $SampleProjectDir -MinimumImages 14 -MinimumVariants 228 -AdditionalPages $additionalPages
+}
+
 $InputPaths = @((Join-Path $ShowcaseDir 'source'), (Join-Path $ShowcaseDir 'project.json'), (Join-Path $ShowcaseDir 'site.json'))
+if ($IncludeOneDrive) {
+    $InputPaths += @((Join-Path $OneDriveDir 'project.json'), (Join-Path $OneDriveDir 'site.json'))
+}
 if ($ArtifactPath) {
     $ArtifactPath = Resolve-InputPath $ArtifactPath
     $InputPaths += $ArtifactPath
@@ -694,12 +709,11 @@ try {
     }
 
     # ========================================================================
-    # STEP 7d: OneDrive Sync (optional, requires network)
+    # STEP 7d: OneDrive Sync & Generation (optional, requires network)
     # ========================================================================
     if ($IncludeOneDrive) {
-        Write-Step "Step 7d: OneDrive Sync Test"
-        Measure-Step "OneDrive Sync" {
-            # Create a separate project for OneDrive test
+        Write-Step "Step 7d: OneDrive Sync & Generation"
+        Measure-Step "OneDrive Sync & Generation" {
             $oneDriveProjectDir = Join-Path $TestDir "onedrive-test"
             New-Item -ItemType Directory -Path $oneDriveProjectDir -Force | Out-Null
             Copy-Item "$OneDriveDir/project.json" $oneDriveProjectDir
@@ -709,14 +723,22 @@ try {
             Push-Location $oneDriveProjectDir
             try {
                 & $ExePath source onedrive sync
-                if ($LASTEXITCODE -ne 0) { throw "OneDrive sync failed" }
-                Write-Success "OneDrive sync completed"
+                if ($LASTEXITCODE -ne 0) { throw "OneDrive sync failed (exit $LASTEXITCODE)." }
 
-                $sourceDir = Join-Path $oneDriveProjectDir "source"
-                if (Test-Path $sourceDir) {
-                    $fileCount = (Get-ChildItem $sourceDir -Recurse -File).Count
-                    Write-Info "Downloaded $fileCount files to source/"
+                $sourceDir = Join-Path $oneDriveProjectDir 'source'
+                if (-not (Test-Path -LiteralPath $sourceDir -PathType Container)) {
+                    throw 'OneDrive sync did not create the source directory.'
                 }
+                $downloadedFiles = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File | Where-Object Length -gt 0)
+                if ($downloadedFiles.Count -eq 0) {
+                    throw 'OneDrive sync did not download any nonempty files.'
+                }
+                Write-Success "OneDrive sync downloaded $($downloadedFiles.Count) nonempty files."
+
+                Write-Info "Running: revela generate all"
+                & $ExePath generate all
+                if ($LASTEXITCODE -ne 0) { throw "OneDrive site generation failed (exit $LASTEXITCODE)." }
+                Assert-GeneratedOutput -ProjectDirectory $oneDriveProjectDir -MinimumImages 1 -MinimumVariants 1
             }
             finally {
                 Pop-Location
@@ -724,8 +746,8 @@ try {
         }
     }
     else {
-        Write-Step "Step 7d: OneDrive Sync [SKIPPED]"
-        Write-Info "Use -IncludeOneDrive to test OneDrive sync (requires network)"
+        Write-Step "Step 7d: OneDrive Sync & Generation [SKIPPED]"
+        Write-Info "Use -IncludeOneDrive to test OneDrive sync and generation (requires network)"
     }
 
     # ========================================================================
@@ -1051,7 +1073,7 @@ try {
     # ========================================================================
     Write-Step "Step 9: Validate Output"
     Measure-Step "Validate" {
-        Assert-GeneratedOutput
+        Assert-ShowcaseOutput
     }
 
     # ========================================================================
@@ -1069,7 +1091,7 @@ try {
                 }
                 & $ExePath generate all
                 if ($LASTEXITCODE -ne 0) { throw 'Standalone regeneration failed' }
-                Assert-GeneratedOutput
+                Assert-ShowcaseOutput
             }
             finally { Pop-Location }
         }
@@ -1437,7 +1459,7 @@ finally {
                 throw "Input file changed during release tests: $($entry.Key)"
             }
         }
-        Write-Success "Input preservation verified: $($InputHashes.Count) SHA256 hashes unchanged (artifact/feed and original showcase)"
+        Write-Success "Input preservation verified: $($InputHashes.Count) SHA256 hashes unchanged (artifact/feed and original sample inputs)"
         if ($null -eq $PipelineFailure) { Write-Success "$Variant release pipeline test PASSED ($Mode)" }
     }
     catch {

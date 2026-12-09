@@ -59,7 +59,6 @@ Manual + targeted searches:
 - **Vulnerable packages** — from Phase 1 `--vulnerable` results
 
 ### Phase 5 — Performance
-- **BenchmarkDotNet** — run `benchmarks/ImageProcessing.Benchmarks` if user requests, compare to baseline
 - Search for sync-over-async (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`) in `src/`
 - Search for `File.ReadAllText`/`File.ReadAllBytes` in hot paths (consider streaming)
 - LINQ multiple-enumeration (`.ToList()` then re-enumerate)

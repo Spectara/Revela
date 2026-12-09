@@ -2,9 +2,9 @@
 
 ## Prerequisites
 
-- **.NET 10 SDK** (or later)
+- **.NET 11 SDK** (see `global.json` for the pinned version)
 - **Git**
-- **Visual Studio 2022** / **VS Code** / **Rider** (optional, but recommended)
+- **Visual Studio 2026** / **VS Code** / **Rider** (optional, but recommended)
 
 ---
 
@@ -220,8 +220,10 @@ dotnet list package | findstr NetVips
 ```
 
 Should show:
-- `NetVips` (3.1.0)
-- `NetVips.Native` (8.17.3)
+- `NetVips`
+- `NetVips.Native`
+
+Their versions are managed in [`Directory.Packages.props`](../Directory.Packages.props).
 
 ### Code Style Errors (CA1848, IDE0055)
 
@@ -236,10 +238,10 @@ Should show:
 
 ### System.CommandLine Version
 
-**Solution:** We use 2.0.0 (final). Check `Directory.Packages.props`:
+**Solution:** We use 3.0.0. Check `Directory.Packages.props`:
 
 ```xml
-<PackageVersion Include="System.CommandLine" Version="2.0.0" />
+<PackageVersion Include="System.CommandLine" Version="3.0.0" />
 ```
 
 ---
@@ -249,7 +251,7 @@ Should show:
 ### Directory.Build.props
 
 Central MSBuild properties for all projects:
-- Target framework (net10.0)
+- Target framework (net11.0)
 - Nullable enabled
 - TreatWarningsAsErrors
 - Package metadata
@@ -267,7 +269,7 @@ Pins .NET SDK version:
 ```json
 {
   "sdk": {
-    "version": "10.0.101"
+    "version": "11.0.100"
   }
 }
 ```
@@ -275,7 +277,7 @@ Pins .NET SDK version:
 ### .editorconfig
 
 Code style rules:
-- C# 14 best practices
+- C# 15 best practices
 - Formatting rules
 - Naming conventions
 - Analyzer settings

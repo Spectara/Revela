@@ -114,7 +114,7 @@ internal static class CalendarBuilder
             if (currentWeek.Count == 7)
             {
                 weeks.Add(currentWeek);
-                currentWeek = new List<CalendarDay>(7);
+                currentWeek = [with(7)];
             }
         }
 

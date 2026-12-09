@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Spectara.Revela.Plugins.Serve;
+using Spectara.Revela.Tests.Shared.Fixtures;
 
 namespace Spectara.Revela.Tests.Plugins.Serve;
 
@@ -501,6 +502,60 @@ public sealed class StaticFileServerTests
         }
     }
 
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task Server_LinkedNormalNotFoundAndCompressedPaths_ReturnForbidden()
+    {
+        var root = Directory.CreateTempSubdirectory("revela-serve-links-").FullName;
+        var outside = Directory.CreateTempSubdirectory("revela-serve-outside-").FullName;
+        var directoryLink = Path.Combine(root, "linked");
+        var compressedLink = Path.Combine(root, "style.css.br");
+        var notFoundLink = Path.Combine(root, "404.html");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(outside, "secret.txt"), "SECRET");
+            await File.WriteAllTextAsync(Path.Combine(root, "style.css"), "body{}");
+            DirectoryLinkTestHelper.Create(directoryLink, outside);
+            DirectoryLinkTestHelper.CreateFile(compressedLink, Path.Combine(outside, "secret.txt"));
+            DirectoryLinkTestHelper.CreateFile(notFoundLink, Path.Combine(outside, "secret.txt"));
+
+            await using var server = StartServer(root, out var port);
+            using var client = new HttpClient();
+            using var normal = await client.GetAsync(LocalUri(port, "/linked/secret.txt"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, LocalUri(port, "/style.css"));
+            request.Headers.AcceptEncoding.ParseAdd("br");
+            using var compressed = await client.SendAsync(request);
+            using var missing = await client.GetAsync(LocalUri(port, "/missing.html"));
+
+            Assert.AreEqual(HttpStatusCode.Forbidden, normal.StatusCode);
+            Assert.AreEqual(HttpStatusCode.Forbidden, compressed.StatusCode);
+            Assert.AreEqual(HttpStatusCode.Forbidden, missing.StatusCode);
+            Assert.DoesNotContain("SECRET", await normal.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET", await compressed.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.DoesNotContain("SECRET", await missing.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Assert.Inconclusive($"Cannot create a link in this test environment: {exception.Message}");
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(directoryLink);
+            if (File.Exists(compressedLink))
+            {
+                File.Delete(compressedLink);
+            }
+
+            if (File.Exists(notFoundLink))
+            {
+                File.Delete(notFoundLink);
+            }
+
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     private static async Task<string> SendRawGetAsync(int port, string rawPath)
     {
         using var tcp = new TcpClient();
@@ -951,6 +1006,55 @@ public sealed class StaticFileServerTests
 
     [TestMethod]
     [TestCategory("Integration")]
+    public async Task Server_RequestSaturation_DoesNotExceedConfiguredConcurrency()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("revela-serve-saturation-").FullName;
+        using var callbacks = new CountdownEvent(2);
+        using var releaseCallbacks = new ManualResetEventSlim();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(tempDir, "index.html"), "held");
+            await using var server = StartServer(
+                tempDir,
+                out var port,
+                (_, _) =>
+                {
+                    if (!callbacks.IsSet)
+                    {
+                        callbacks.Signal();
+                    }
+
+                    releaseCallbacks.Wait();
+                },
+                maxConcurrentRequests: 2);
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var requests = Enumerable.Range(0, 8)
+                .Select(_ => client.GetAsync(LocalUri(port)))
+                .ToList();
+
+            Assert.IsTrue(callbacks.Wait(TimeSpan.FromSeconds(10)));
+            Assert.AreEqual(2, server.ActiveRequestCount);
+
+            releaseCallbacks.Set();
+            var responses = await Task.WhenAll(requests);
+            Assert.IsTrue(responses.All(response => response.StatusCode == HttpStatusCode.OK));
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+
+            await server.DisposeAsync();
+            Assert.AreEqual(0, server.ActiveRequestCount);
+        }
+        finally
+        {
+            releaseCallbacks.Set();
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
     [DataRow(false)]
     [DataRow(true)]
     public async Task Server_StopBeforeAccept_OnlyIgnoresInvalidOperationWhenLocalTokenIsCanceled(bool cancelLocalToken)
@@ -1063,12 +1167,16 @@ public sealed class StaticFileServerTests
         }
     }
 
-    private static StaticFileServer StartServer(string rootPath, out int port, Action<string, int>? requestCallback = null)
+    private static StaticFileServer StartServer(
+        string rootPath,
+        out int port,
+        Action<string, int>? requestCallback = null,
+        int? maxConcurrentRequests = null)
     {
         for (var attempt = 0; attempt < 20; attempt++)
         {
             port = RandomNumberGenerator.GetInt32(49152, 65536);
-            var server = new StaticFileServer(rootPath, port, requestCallback);
+            var server = new StaticFileServer(rootPath, port, requestCallback, maxConcurrentRequests);
             try
             {
                 StartWithInvariantErrors(server);

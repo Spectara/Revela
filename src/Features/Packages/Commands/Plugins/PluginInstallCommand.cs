@@ -332,8 +332,10 @@ internal sealed partial class PluginInstallCommand(
         }
         catch (Exception ex)
         {
-            LogError(ex);
-            ErrorPanels.ShowException(ex);
+            LogError(ex.GetType().Name);
+            ErrorPanels.ShowError(
+                "Failed to install plugin.",
+                Markup.Escape(UrlRedaction.RedactText(ex.Message)));
             return 1;
         }
     }
@@ -341,7 +343,7 @@ internal sealed partial class PluginInstallCommand(
     [LoggerMessage(Level = LogLevel.Information, Message = "Installing plugin '{PackageId}' version '{Version}' from source '{Source}'")]
     private partial void LogInstallingPlugin(string packageId, string? version, string? source);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to install plugin")]
-    private partial void LogError(Exception exception);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to install plugin ({ErrorType})")]
+    private partial void LogError(string errorType);
 }
 

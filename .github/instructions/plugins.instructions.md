@@ -107,7 +107,7 @@ Example `project.json`:
 
 ENV override: `SPECTARA__REVELA__PLUGINS__MYFEATURE__APIURL=...`
 
-## Commands (System.CommandLine 2.0 — final, NOT beta!)
+## Commands (System.CommandLine 3.0 — NOT beta!)
 ```csharp
 public sealed partial class MyCommand(
     ILogger<MyCommand> logger,

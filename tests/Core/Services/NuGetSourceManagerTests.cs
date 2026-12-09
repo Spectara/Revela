@@ -14,6 +14,7 @@ namespace Spectara.Revela.Tests.Core.Services;
 /// </summary>
 [TestClass]
 [TestCategory("Integration")]
+[DoNotParallelize]
 public sealed class NuGetSourceManagerTests
 {
     private string root = null!;
@@ -129,6 +130,62 @@ public sealed class NuGetSourceManagerTests
     }
 
     [TestMethod]
+    public async Task ProjectFeed_GlobalFeedSameUriDifferentSchemeOrHostCase_IsTrusted()
+    {
+        using var context = Create(
+            globalJson: /*lang=json,strict*/ """{ "dependencies": { "feeds": { "shared": "HTTPS://FEED.EXAMPLE/Feed?token=Value#Section" } } }""",
+            projectJson: /*lang=json,strict*/ """{ "dependencies": { "feeds": { "shared": "https://feed.example/Feed?token=Value#Section" } } }""");
+
+        var sources = await context.Manager.LoadSourcesAsync();
+
+        Assert.IsEmpty(context.Manager.GetProjectFeeds());
+        Assert.AreEqual("https://feed.example/Feed?token=Value#Section", sources.Single(s => s.Name == "shared").Url);
+    }
+
+    [TestMethod]
+    [DataRow("https://feed.example/Feed")]
+    [DataRow("https://feed.example/feed")]
+    [DataRow("https://feed.example/Feed?token=value")]
+    [DataRow("https://feed.example/Feed?token=Other")]
+    [DataRow("https://feed.example/Feed#other")]
+    public async Task ProjectFeed_GlobalFeedSameAuthorityDifferentOrdinalUriPart_RequiresConsent(string projectFeed)
+    {
+        using var context = Create(
+            globalJson: /*lang=json,strict*/ """{ "dependencies": { "feeds": { "shared": "https://feed.example/Feed?token=Value#Section" } } }""",
+            projectJson: $$"""{ "dependencies": { "feeds": { "shared": "{{projectFeed}}" } } }""");
+
+        _ = await context.Manager.LoadSourcesAsync();
+
+        Assert.AreEqual(projectFeed, context.Manager.GetPendingProjectFeeds().Single().Url);
+    }
+
+    [TestMethod]
+    public async Task ProjectFeed_EnvironmentOverridesSameKey_UsesEnvironmentProvenance()
+    {
+        const string environmentPrefix = "REVELA_FEED_TEST__";
+        const string variable = environmentPrefix + "DEPENDENCIES__FEEDS__shared";
+        Environment.SetEnvironmentVariable(variable, "https://environment.example/feed");
+        try
+        {
+            using var context = Create(
+                globalJson: null,
+                projectJson: /*lang=json,strict*/ """{ "dependencies": { "feeds": { "shared": "https://project.example/feed" } } }""",
+                environmentPrefix);
+
+            var sources = await context.Manager.LoadSourcesAsync();
+
+            Assert.IsEmpty(context.Manager.GetProjectFeeds());
+            Assert.AreEqual(
+                "https://environment.example/feed",
+                sources.Single(s => s.Name == "shared").Url);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    [TestMethod]
     [DataRow("https://api.nuget.org/v3/index.json")]
     [DataRow("http://127.0.0.1:5000/v3/index.json")]
     public void ResolveFeedLocation_Url_ReturnsUnchanged(string feed) =>
@@ -151,7 +208,10 @@ public sealed class NuGetSourceManagerTests
             Path.GetFullPath(Path.Combine(root, expected)),
             NuGetSourceManager.ResolveFeedLocation(relative, globalDirectory));
 
-    private FeedContext Create(string? globalJson, string? projectJson)
+    private FeedContext Create(
+        string? globalJson,
+        string? projectJson,
+        string? environmentPrefix = null)
     {
         var globalPath = Path.Combine(globalDirectory, "revela.json");
         var projectPath = Path.Combine(projectDirectory, "project.json");
@@ -165,10 +225,15 @@ public sealed class NuGetSourceManagerTests
             File.WriteAllText(projectPath, projectJson);
         }
 
-        var configuration = (ConfigurationRoot)new ConfigurationBuilder()
+        var builder = new ConfigurationBuilder()
             .AddJsonFile(globalPath, optional: true, reloadOnChange: false)
-            .AddJsonFile(projectPath, optional: true, reloadOnChange: false)
-            .Build();
+            .AddJsonFile(projectPath, optional: true, reloadOnChange: false);
+        if (environmentPrefix is not null)
+        {
+            builder.AddEnvironmentVariables(environmentPrefix);
+        }
+
+        var configuration = (ConfigurationRoot)builder.Build();
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddRevelaConfigSections();
@@ -179,7 +244,8 @@ public sealed class NuGetSourceManagerTests
             NullLogger<NuGetSourceManager>.Instance,
             provider.GetRequiredService<IOptionsMonitor<DependenciesConfig>>(),
             Options.Create(new ProjectEnvironment { Path = projectDirectory }),
-            globalConfig);
+            globalConfig,
+            configuration);
         return new FeedContext(manager, provider, configuration);
     }
 

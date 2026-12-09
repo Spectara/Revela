@@ -84,6 +84,56 @@ public sealed class ThemeExtractEndToEndTests
         Assert.IsTrue(scan.Success, scan.ErrorMessage);
     }
 
+    [TestMethod]
+    [DataRow(null, "longest")]
+    [DataRow("", "longest")]
+    [DataRow(" \t ", "longest")]
+    [DataRow("width", "width")]
+    [DataRow("height", "height")]
+    public async Task ResizeModeOverride_UsesConfiguredModeOrDefault(string? mode, string expected)
+    {
+        using var project = TestProject.Create(builder => builder
+            .WithProjectJson(new { project = new { name = "ResizeMode" }, theme = new { name = "Lumina" } }));
+        var configurationPath = Path.Combine(project.RootPath, ProjectPaths.Themes, "Lumina", "Configuration");
+        Directory.CreateDirectory(configurationPath);
+        await File.WriteAllTextAsync(
+            Path.Combine(configurationPath, "images.json"),
+            mode is null
+                ? /*lang=json,strict*/ """{ "sizes": [320] }"""
+                : $$"""{ "sizes": [320], "resizeMode": {{System.Text.Json.JsonSerializer.Serialize(mode)}} }""");
+        using var host = BuildHost(project.RootPath);
+
+        var sizesProvider = host.Services.GetRequiredService<IImageSizesProvider>();
+        Assert.AreEqual(320, sizesProvider.GetSizes().Single());
+        Assert.AreEqual(expected, sizesProvider.GetResizeMode());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task EmptyThemeSizes_AlwaysFailEvenAfterCachingResizeMode(bool loadResizeModeFirst)
+    {
+        using var project = TestProject.Create(builder => builder
+            .WithProjectJson(new { project = new { name = "EmptySizes" } }));
+        var configurationPath = Path.Combine(project.RootPath, ProjectPaths.Themes, "Lumina", "Configuration");
+        Directory.CreateDirectory(configurationPath);
+        await File.WriteAllTextAsync(
+            Path.Combine(configurationPath, "images.json"),
+            /*lang=json,strict*/ """{ "sizes": [], "resizeMode": "width" }""");
+        using var host = BuildHost(project.RootPath);
+        var sizesProvider = host.Services.GetRequiredService<IImageSizesProvider>();
+
+        if (loadResizeModeFirst)
+        {
+            Assert.AreEqual("width", sizesProvider.GetResizeMode());
+        }
+
+        var first = Assert.ThrowsExactly<InvalidOperationException>(() => sizesProvider.GetSizes());
+        var second = Assert.ThrowsExactly<InvalidOperationException>(() => sizesProvider.GetSizes());
+        Assert.Contains("No image sizes configured", first.Message, StringComparison.Ordinal);
+        Assert.AreEqual(first.Message, second.Message);
+    }
+
     private static IHost BuildHost(string projectPath) =>
         RevelaTestHost.Build(projectPath, services =>
         {

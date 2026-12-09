@@ -30,7 +30,7 @@ internal sealed partial class CalendarGenerateStep(
     ILogger<CalendarGenerateStep> logger,
     IManifestReader manifestReader,
     IOptions<ProjectEnvironment> projectEnvironment,
-    IOptions<SiteCoreConfig> siteCoreConfig,
+    IOptionsMonitor<SiteCoreConfig> siteCoreConfig,
     IPathResolver pathResolver,
     IArtifactLifecycle artifactLifecycle,
     CalendarDataInvalidator calendarDataInvalidator,
@@ -48,12 +48,12 @@ internal sealed partial class CalendarGenerateStep(
     async ValueTask<OperationResult> IPipelineStep.ExecuteAsync(CancellationToken cancellationToken)
     {
         var outcome = await GenerateAsync(cancellationToken);
-        return outcome.Status switch
+        return outcome switch
         {
-            GenerationStatus.ManifestMissing => OperationResult.Fail("Manifest not found — run scan first"),
-            GenerationStatus.Failed => OperationResult.Fail(outcome.ErrorMessage ?? "Calendar generation failed"),
-            GenerationStatus.Generated or GenerationStatus.NoPages => OperationResult.Ok(),
-            _ => throw new InvalidOperationException($"Unexpected calendar generation status '{outcome.Status}'."),
+            GenerationOutcome.ManifestMissing => OperationResult.Fail("Manifest not found — run scan first"),
+            GenerationOutcome.Failed failed => OperationResult.Fail(failed.Message),
+            GenerationOutcome.Generated or GenerationOutcome.NoPages => OperationResult.Ok(),
+            null => throw new InvalidOperationException("Calendar generation returned an empty outcome."),
         };
     }
 
@@ -82,53 +82,59 @@ internal sealed partial class CalendarGenerateStep(
     {
         var outcome = await GenerateAsync(cancellationToken);
 
-        switch (outcome.Status)
+        return outcome switch
         {
-            case GenerationStatus.ManifestMissing:
-                ErrorPanels.ShowPrerequisiteError(
-                    "Site manifest",
-                    "generate scan",
-                    "The manifest contains page metadata needed for calendar generation.");
-                return 1;
+            GenerationOutcome.ManifestMissing => ReportManifestMissing(),
+            GenerationOutcome.Failed failed => ReportFailure(failed),
+            GenerationOutcome.NoPages => ReportNoPages(),
+            GenerationOutcome.Generated generated => ReportGenerated(generated),
+            null => throw new InvalidOperationException("Calendar generation returned an empty outcome."),
+        };
 
-            case GenerationStatus.Failed:
-                ErrorPanels.ShowError(
-                    outcome.ErrorTitle ?? "Calendar Generation Failed",
-                    Markup.Escape(outcome.ErrorMessage ?? "Unknown error"));
-                return 1;
-
-            case GenerationStatus.NoPages:
-                ErrorPanels.ShowWarning(
-                    "No Calendar Pages",
-                    "[yellow]No calendar pages found in manifest.[/]\n\n" +
-                    "Create a page with [cyan]data.calendar = \"calendar.json\"[/] in frontmatter.");
-                return 0;
-
-            case GenerationStatus.Generated:
-                break;
-
-            default:
-                throw new InvalidOperationException($"Unexpected calendar generation status '{outcome.Status}'.");
+        int ReportManifestMissing()
+        {
+            ErrorPanels.ShowPrerequisiteError(
+                "Site manifest",
+                "generate scan",
+                "The manifest contains page metadata needed for calendar generation.");
+            return 1;
         }
 
-        var content =
-            $"[green]Calendar data generated![/]\n\n" +
-            $"[dim]Summary:[/]\n" +
-            $"  Pages:  {outcome.GeneratedCount}";
-
-        if (!inPipeline)
+        static int ReportFailure(GenerationOutcome.Failed failed)
         {
-            content +=
-                "\n\n[dim]Next steps:[/]\n" +
-                "  • Run [cyan]revela generate pages[/] to render calendar pages";
+            ErrorPanels.ShowError(failed.Title, Markup.Escape(failed.Message));
+            return 1;
         }
 
-        var panel = new Panel(new Markup(content))
-            .WithHeader("[bold green]Success[/]")
-            .WithSuccessStyle();
-        AnsiConsole.Write(panel);
+        static int ReportNoPages()
+        {
+            ErrorPanels.ShowWarning(
+                "No Calendar Pages",
+                "[yellow]No calendar pages found in manifest.[/]\n\n" +
+                "Create a page with [cyan]data.calendar = \"calendar.json\"[/] in frontmatter.");
+            return 0;
+        }
 
-        return 0;
+        int ReportGenerated(GenerationOutcome.Generated generated)
+        {
+            var content =
+                $"[green]Calendar data generated![/]\n\n" +
+                $"[dim]Summary:[/]\n" +
+                $"  Pages:  {generated.Count}";
+
+            if (!inPipeline)
+            {
+                content +=
+                    "\n\n[dim]Next steps:[/]\n" +
+                    "  • Run [cyan]revela generate pages[/] to render calendar pages";
+            }
+
+            var panel = new Panel(new Markup(content))
+                .WithHeader("[bold green]Success[/]")
+                .WithSuccessStyle();
+            AnsiConsole.Write(panel);
+            return 0;
+        }
     }
 
     // ── Shared generation core ──
@@ -142,7 +148,7 @@ internal sealed partial class CalendarGenerateStep(
         var manifest = await manifestReader.TryLoadAsync(cancellationToken);
         if (manifest is null)
         {
-            return GenerationOutcome.ManifestMissing;
+            return new GenerationOutcome.ManifestMissing();
         }
 
         var calendarPages = FindCalendarPages(manifest.Root);
@@ -161,7 +167,7 @@ internal sealed partial class CalendarGenerateStep(
 
             if (!CalendarInputPaths.IsDataFileName(page.DataFileName))
             {
-                return GenerationOutcome.Failure(
+                return new GenerationOutcome.Failed(
                     "Invalid Calendar Data File",
                     $"Calendar page '{pagePath}' sets data.calendar to '{page.DataFileName}'. " +
                     $"Use a file name ending in .json without folders, e.g. \"{CalendarDataInvalidator.DefaultFileName}\".");
@@ -186,7 +192,7 @@ internal sealed partial class CalendarGenerateStep(
             var icsPath = CalendarInputPaths.ResolveSource(sourcePath, pageDirectory, pageConfig.Source);
             if (icsPath is null)
             {
-                return GenerationOutcome.Failure(
+                return new GenerationOutcome.Failed(
                     "iCal File Outside Source",
                     $"Calendar page '{pagePath}' references iCalendar file '{pageConfig.Source}' outside the source folder. " +
                     "Place the .ics file inside the source folder, e.g. next to the page.");
@@ -194,7 +200,7 @@ internal sealed partial class CalendarGenerateStep(
 
             if (!File.Exists(icsPath))
             {
-                return GenerationOutcome.Failure(
+                return new GenerationOutcome.Failed(
                     "iCal File Not Found",
                     $"Calendar page '{pagePath}' references missing iCalendar file '{pageConfig.Source}'.");
             }
@@ -202,7 +208,7 @@ internal sealed partial class CalendarGenerateStep(
             var icsContent = await File.ReadAllTextAsync(icsPath, cancellationToken);
             if (!TryParseCalendar(icsContent, out var bookings, out var errorMessage))
             {
-                return GenerationOutcome.Failure(
+                return new GenerationOutcome.Failed(
                     "Invalid iCal File",
                     $"Calendar page '{pagePath}' has invalid iCalendar file '{pageConfig.Source}': {errorMessage}");
             }
@@ -210,10 +216,11 @@ internal sealed partial class CalendarGenerateStep(
             LogParsedBookings(pagePath, bookings.Count);
 
             var labels = pageConfig.Labels ?? new CalendarLabels();
-            var culture = ResolveCulture(pageConfig, siteCoreConfig.Value);
+            var currentSiteConfig = siteCoreConfig.CurrentValue;
+            var culture = ResolveCulture(pageConfig, currentSiteConfig);
             if (culture is null)
             {
-                LogInvalidLocale(pageConfig.Locale ?? siteCoreConfig.Value.Language, pagePath);
+                LogInvalidLocale(pageConfig.Locale ?? currentSiteConfig.Language, pagePath);
             }
 
             calendars.Add((page, CalendarBuilder.Build(bookings, pageConfig.Months, today, pageConfig.Mode, labels, culture)));
@@ -222,51 +229,183 @@ internal sealed partial class CalendarGenerateStep(
         var invalidation = await artifactLifecycle.PrepareToReplaceAsync(CalendarArtifacts.Data, cancellationToken);
         if (!invalidation.Success)
         {
-            return GenerationOutcome.Failure("Calendar Invalidation Failed", invalidation.ErrorMessage ?? "Unknown error");
+            return new GenerationOutcome.Failed("Calendar Invalidation Failed", invalidation.ErrorMessage ?? "Unknown error");
         }
 
         var cleanup = await calendarDataInvalidator.InvalidateAsync(cancellationToken);
         if (!cleanup.Success)
         {
-            return GenerationOutcome.Failure("Calendar Cleanup Failed", cleanup.ErrorMessage ?? "Unknown error");
+            return new GenerationOutcome.Failed("Calendar Cleanup Failed", cleanup.ErrorMessage ?? "Unknown error");
         }
 
         foreach (var (page, calendarData) in calendars)
         {
             var cacheDir = Path.Combine(CalendarDataInvalidator.GetDataDirectory(projectPath), page.Path);
-            Directory.CreateDirectory(cacheDir);
             var json = JsonSerializer.Serialize(calendarData, CalendarJsonContext.Default.CalendarData);
-            await File.WriteAllTextAsync(Path.Combine(cacheDir, page.DataFileName), json, cancellationToken);
+            var jsonPath = Path.Combine(cacheDir, page.DataFileName);
+            await WriteJsonAtomicallyAsync(projectPath, jsonPath, json, cancellationToken);
             LogGeneratedJson(page.Path, calendarData.Months.Count);
         }
 
         return calendarPages.Count == 0
-            ? GenerationOutcome.NoPages
-            : GenerationOutcome.Generated(calendars.Count);
+            ? new GenerationOutcome.NoPages()
+            : new GenerationOutcome.Generated(calendars.Count);
     }
 
-    private enum GenerationStatus
+    internal readonly union GenerationOutcome(
+        GenerationOutcome.Generated,
+        GenerationOutcome.NoPages,
+        GenerationOutcome.ManifestMissing,
+        GenerationOutcome.Failed)
     {
-        Generated,
-        NoPages,
-        ManifestMissing,
-        Failed,
+        internal sealed record Generated
+        {
+            public Generated(int count)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(count);
+                Count = count;
+            }
+
+            public int Count { get; }
+        }
+
+        internal sealed record NoPages;
+
+        internal sealed record ManifestMissing;
+
+        internal sealed record Failed
+        {
+            public Failed(string title, string message)
+            {
+                ArgumentNullException.ThrowIfNull(title);
+                ArgumentNullException.ThrowIfNull(message);
+                Title = title;
+                Message = message;
+            }
+
+            public string Title { get; }
+
+            public string Message { get; }
+        }
+    }
+    private static async Task WriteJsonAtomicallyAsync(string projectPath, string outputPath, string json, CancellationToken cancellationToken)
+    {
+        var outputFull = Path.GetFullPath(outputPath);
+        var outputDirectory = Path.GetDirectoryName(outputFull) ?? throw new InvalidOperationException("The calendar output directory could not be determined.");
+        var temporaryPath = Path.Combine(
+            outputDirectory,
+            $".{Path.GetFileName(outputFull)}.{Guid.NewGuid():N}.tmp");
+
+        ValidateJsonOutputTarget(projectPath, outputFull, temporaryPath);
+        Directory.CreateDirectory(outputDirectory);
+        ValidateJsonOutputTarget(projectPath, outputFull, temporaryPath);
+
+        try
+        {
+            await File.WriteAllTextAsync(temporaryPath, json, cancellationToken);
+            ValidateJsonOutputTarget(projectPath, outputFull, temporaryPath);
+            File.Move(temporaryPath, outputFull, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+            {
+                try
+                {
+                    File.Delete(temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Keep the last good JSON file if a temp-file cleanup fails; the caller retains the current file.
+                }
+            }
+        }
     }
 
-    private sealed record GenerationOutcome(
-        GenerationStatus Status,
-        int GeneratedCount = 0,
-        string? ErrorTitle = null,
-        string? ErrorMessage = null)
+    private static void ValidateJsonOutputTarget(string projectPath, string outputPath, string temporaryPath)
     {
-        public static GenerationOutcome ManifestMissing { get; } = new(GenerationStatus.ManifestMissing);
+        var outputFull = Path.GetFullPath(outputPath);
+        var temporaryFull = Path.GetFullPath(temporaryPath);
 
-        public static GenerationOutcome NoPages { get; } = new(GenerationStatus.NoPages);
+        var outputDirectory = Path.GetDirectoryName(outputFull) ?? throw new InvalidOperationException("The calendar output directory could not be determined.");
+        var temporaryDirectory = Path.GetDirectoryName(temporaryFull) ?? throw new InvalidOperationException("The calendar temporary file directory could not be determined.");
 
-        public static GenerationOutcome Generated(int count) => new(GenerationStatus.Generated, count);
+        if (!string.Equals(
+                outputDirectory,
+                temporaryDirectory,
+                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Calendar JSON temporary files must stay beside their destination.");
+        }
 
-        public static GenerationOutcome Failure(string title, string message) =>
-            new(GenerationStatus.Failed, ErrorTitle: title, ErrorMessage: message);
+        var ownerDirectory = Path.GetFullPath(CalendarDataInvalidator.GetDataDirectory(projectPath));
+        var relative = Path.GetRelativePath(ownerDirectory, outputFull);
+        if (relative == "."
+            || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+        {
+            throw new InvalidOperationException("Calendar JSON output must remain under the calendar cache directory.");
+        }
+
+        if (!CalendarInputPaths.IsDataFileName(Path.GetFileName(outputFull)))
+        {
+            throw new InvalidOperationException("Calendar JSON file names must stay page-safe and use the .json extension.");
+        }
+
+        ValidateNoReparsePoints(projectPath, outputFull);
+        ValidateNoReparsePoints(projectPath, temporaryFull);
+
+        if (Directory.Exists(outputFull))
+        {
+            throw new InvalidOperationException("Calendar JSON output must be a file path, not a directory.");
+        }
+    }
+
+    /// <summary>
+    /// Rejects links between <paramref name="projectPath"/> (exclusive) and <paramref name="path"/> (inclusive).
+    /// </summary>
+    /// <remarks>
+    /// The project directory is the trust boundary: its ancestors may be links, such as
+    /// <c>/var</c> on macOS or a linked home directory.
+    /// </remarks>
+    private static void ValidateNoReparsePoints(string projectPath, string path)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectPath));
+        var candidate = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        while (!string.Equals(candidate, root, comparison))
+        {
+            var attributes = GetPathAttributes(candidate);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidOperationException("Calendar JSON output paths cannot contain reparse points or links.");
+            }
+
+            var parent = Path.GetDirectoryName(candidate);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, candidate, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Calendar JSON output must remain under the project directory.");
+            }
+
+            candidate = parent;
+        }
+    }
+
+    private static FileAttributes GetPathAttributes(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return 0;
+        }
     }
     private static bool TryParseCalendar(string icsContent, out IReadOnlyList<BookingRange> bookings, out string errorMessage)
     {

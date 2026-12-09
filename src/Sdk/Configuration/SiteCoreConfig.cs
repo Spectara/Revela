@@ -78,8 +78,12 @@ public sealed class SiteCoreConfig
     public string? Copyright { get; set; }
 
     /// <summary>
-    /// Primary language code (e.g., "en", "de"). Defaults to "en".
+    /// Primary language code (e.g., "en", "de"). Defaults to "en" when missing or blank.
     /// Consumed by render output and plugins (Calendar locale default, RSS, JSON-LD).
     /// </summary>
-    public string Language { get; set; } = "en";
+    public string Language
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "en" : value;
+    } = "en";
 }

@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Sdk.Hosting;
 using Spectara.Revela.Sdk.Output;
 using Spectre.Console;
@@ -83,7 +84,7 @@ public sealed class ProjectFeedConsent(INuGetSourceManager sourceManager, IConso
         AnsiConsole.MarkupLine($"{OutputMarkers.Warning} This project declares package feeds that are not in your revela.json:");
         foreach (var feed in feeds)
         {
-            AnsiConsole.MarkupLine($"    [cyan]{Markup.Escape(feed.Name)}[/]: {Markup.Escape(feed.Url)}");
+            AnsiConsole.MarkupLine($"    [cyan]{Markup.Escape(feed.Name)}[/]: {Markup.Escape(UrlRedaction.Redact(feed.Url))}");
         }
 
         AnsiConsole.MarkupLine($"    [dim]Declared in {Markup.Escape(projectFile)}. Packages from these feeds run code on this machine.[/]");

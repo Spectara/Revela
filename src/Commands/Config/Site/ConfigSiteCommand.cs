@@ -71,15 +71,6 @@ internal sealed partial class ConfigSiteCommand(
         // Get selected theme from IOptions (cache is invalidated after theme change)
         var themeName = themeConfig.CurrentValue.Name;
 
-        if (string.IsNullOrWhiteSpace(themeName))
-        {
-            ErrorPanels.ShowError(
-                "No Theme Selected",
-                "[yellow]Site configuration depends on the selected theme.[/]\n\n" +
-                "[bold]Run first:[/] [cyan]revela config theme[/]");
-            return 1;
-        }
-
         var siteConfigPath = Path.GetFullPath(configService.SiteConfigPath);
         var isEditMode = configService.IsSiteConfigured();
 

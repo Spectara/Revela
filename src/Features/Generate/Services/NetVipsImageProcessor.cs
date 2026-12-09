@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Globalization;
 using System.Xml;
 using NetVips;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Features.Generate.Abstractions;
 using Spectara.Revela.Features.Generate.Infrastructure;
 using Spectara.Revela.Features.Generate.Models;
@@ -171,6 +172,8 @@ internal sealed partial class NetVipsImageProcessor(
         Action<VariantState, string>? onVariantProgress = null,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!File.Exists(inputPath))
         {
             throw new FileNotFoundException($"Image not found: {inputPath}", inputPath);
@@ -179,20 +182,21 @@ internal sealed partial class NetVipsImageProcessor(
         // Ensure NetVips is configured for parallel processing
         EnsureNetVipsInitialized();
 
-        return ProcessImageInternalAsync(inputPath, options, onVariantProgress, cancellationToken);
+        return Task.Run(
+            () => ProcessImageInternal(inputPath, options, onVariantProgress, cancellationToken),
+            cancellationToken);
     }
 
     /// <summary>
     /// Internal image processing (called under global lock)
     /// </summary>
-    private async Task<Models.Image> ProcessImageInternalAsync(
+    private Models.Image ProcessImageInternal(
         string inputPath,
         ImageProcessingOptions options,
         Action<VariantState, string>? onVariantProgress,
         CancellationToken cancellationToken)
     {
-        // Suppress unused parameter warning - kept for future use and API consistency
-        _ = cancellationToken;
+        cancellationToken.ThrowIfCancellationRequested();
 
         LogProcessingImage(logger, inputPath);
 
@@ -234,7 +238,7 @@ internal sealed partial class NetVipsImageProcessor(
             {
                 if (!formatsPerSize.TryGetValue(size, out var formatSet))
                 {
-                    formatSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    formatSet = [with(StringComparer.OrdinalIgnoreCase)];
                     formatsPerSize[size] = formatSet;
                 }
 
@@ -286,7 +290,10 @@ internal sealed partial class NetVipsImageProcessor(
             // downstream paths — including the original-size output saved with ForeignKeep.None —
             // are upright and no longer depend on an orientation tag. Autorot swaps width/height
             // for Orientation 6/8, matching the upright dimensions recorded during the scan.
+            cancellationToken.ThrowIfCancellationRequested();
+
             using var original = loaded.Autorot();
+            cancellationToken.ThrowIfCancellationRequested();
 
             var originalWidth = original.Width;
 
@@ -296,7 +303,7 @@ internal sealed partial class NetVipsImageProcessor(
 
             var wideGamut = string.Equals(options.Gamut, ImageGamut.P3, StringComparison.Ordinal);
             var imageDirectory = Path.Combine(options.OutputDirectory, options.ImageSlug.Replace('/', Path.DirectorySeparatorChar));
-            RemoveStaleSocialCopies(imageDirectory, options.SocialCopySize);
+            RemoveStaleSocialCopies(options.OutputDirectory, imageDirectory, options.SocialCopySize, cancellationToken);
 
             foreach (var size in sizesToGenerate)
             {
@@ -328,6 +335,7 @@ internal sealed partial class NetVipsImageProcessor(
                 using var frame = resized?.CopyMemory();
                 var source = frame ?? original;
                 var thumbHeight = source.Height;
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // Convert after resizing: converting the original once would be recomputed
                 // for every size and format by the lazy pipeline (~60% slower overall).
@@ -335,6 +343,7 @@ internal sealed partial class NetVipsImageProcessor(
                 // cannot be applied, they are published in sRGB like every other photo.
                 using var wide = wideGamut ? ConvertToWideGamut(source) : null;
                 using var converted = wide is null ? ConvertToOutputColorSpace(source, keepGrey: true) : null;
+                cancellationToken.ThrowIfCancellationRequested();
                 var keep = wide is null ? Enums.ForeignKeep.None : Enums.ForeignKeep.Icc;
                 var output = wide ?? converted;
 
@@ -343,6 +352,7 @@ internal sealed partial class NetVipsImageProcessor(
                 var encodeCount = isIncrementalMode ? formatsNeededForSize!.Count : options.Formats.Count;
                 using var convertedFrame = output is not null && encodeCount > 1 ? output.CopyMemory() : null;
                 var publishable = convertedFrame ?? output ?? source;
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // Process each format - report saved or skipped in order
                 foreach (var (format, quality) in options.Formats)
@@ -357,7 +367,7 @@ internal sealed partial class NetVipsImageProcessor(
                         // Announce work-in-progress before the (potentially slow) encode/write
                         onVariantProgress?.Invoke(VariantState.Started, format);
 
-                        var variant = await SaveVariantAsync(
+                        var variant = SaveVariant(
                             publishable,
                             options.ImageSlug,
                             options.OutputDirectory,
@@ -366,7 +376,8 @@ internal sealed partial class NetVipsImageProcessor(
                             thumbHeight,
                             quality,
                             options.Efforts.TryGetValue(format, out var effort) ? effort : null,
-                            keep);
+                            keep,
+                            cancellationToken);
 
                         variants.Add(variant);
                         onVariantProgress?.Invoke(VariantState.Done, format);
@@ -380,7 +391,7 @@ internal sealed partial class NetVipsImageProcessor(
                 if (options.SocialCopySize == size)
                 {
                     using var srgb = ConvertToOutputColorSpace(source, keepGrey: true);
-                    SaveSocialCopy(srgb ?? source, imageDirectory, size, options.SocialCopyQuality);
+                    SaveSocialCopy(srgb ?? source, options.OutputDirectory, imageDirectory, size, options.SocialCopyQuality, cancellationToken);
                 }
             }
         }
@@ -419,41 +430,47 @@ internal sealed partial class NetVipsImageProcessor(
     /// </remarks>
     public Task<ImageMetadata> ReadMetadataAsync(
         string inputPath,
-        CancellationToken cancellationToken = default)
-    {
-        // Suppress unused parameter warning - kept for API consistency
-        _ = cancellationToken;
+        CancellationToken cancellationToken = default) =>
+        Task.Run(
+            () => ReadMetadataInternal(inputPath, cancellationToken),
+            cancellationToken);
 
+    private ImageMetadata ReadMetadataInternal(
+        string inputPath,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(inputPath))
         {
             throw new FileNotFoundException($"Image not found: {inputPath}", inputPath);
         }
 
-        // Ensure NetVips is configured for parallel processing
         EnsureNetVipsInitialized();
+        cancellationToken.ThrowIfCancellationRequested();
 
         using var loaded = Image.NewFromFile(inputPath, access: Enums.Access.Sequential);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Normalize EXIF orientation once so the scanned dimensions describe the visually
-        // UPRIGHT image, consistent with the variants produced later (see #98). Autorot swaps
-        // width/height for Orientation 6/8 and removes the tag.
         using var image = loaded.Autorot();
+        cancellationToken.ThrowIfCancellationRequested();
 
         var width = image.Width;
         var height = image.Height;
         var fileInfo = new FileInfo(inputPath);
         var exif = ExtractExifData(image);
         var xmp = ExtractXmpMetadata(image, inputPath);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // Thumbnail applies the EXIF orientation like Autorot and never enlarges. Its result
-        // is read sequentially, so it is materialized before the colour sampling reads it
-        // (libvips would fail with "out of order read").
         using var thumbnail = Image.Thumbnail(inputPath, ColorSourceSize, height: ColorSourceSize, size: Enums.Size.Down);
+        cancellationToken.ThrowIfCancellationRequested();
         using var source = thumbnail.CopyMemory();
+        cancellationToken.ThrowIfCancellationRequested();
         var color = ComputeAverageColor(source);
+        cancellationToken.ThrowIfCancellationRequested();
         var gamut = DetectGamut(source, inputPath);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(new ImageMetadata
+        return new ImageMetadata
         {
             Width = width,
             Height = height,
@@ -467,7 +484,7 @@ internal sealed partial class NetVipsImageProcessor(
             Rating = xmp.Rating,
             Color = color,
             Gamut = gamut
-        });
+        };
     }
 
     /// <summary>
@@ -1012,7 +1029,7 @@ internal sealed partial class NetVipsImageProcessor(
     /// filename in different galleries. A <c>null</c> <paramref name="effort"/> leaves the
     /// encoder's default (the option is not passed at all).
     /// </remarks>
-    private Task<ImageVariant> SaveVariantAsync(
+    private ImageVariant SaveVariant(
         Image image,
         string imageSlug,
         string outputDirectory,
@@ -1021,15 +1038,36 @@ internal sealed partial class NetVipsImageProcessor(
         int height,
         int quality,
         int? effort,
-        Enums.ForeignKeep keep)
+        Enums.ForeignKeep keep,
+        CancellationToken cancellationToken)
     {
         // Build output path: images/{imageSlug}/{width}.{format}
         var imageDirectory = Path.Combine(outputDirectory, imageSlug.Replace('/', Path.DirectorySeparatorChar));
         var outputFileName = $"{width}.{format}";
         var outputPath = Path.Combine(imageDirectory, outputFileName);
 
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, imageDirectory, allowContainer: false, out var safeImageDirectory, out var imageDirectoryError))
+        {
+            throw new InvalidOperationException($"Unsafe image output directory '{imageDirectory}': {imageDirectoryError}");
+        }
+
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, outputPath, allowContainer: false, out var safeOutputPath, out var outputError))
+        {
+            throw new InvalidOperationException($"Unsafe image output path '{outputPath}': {outputError}");
+        }
+
         // Ensure image-specific output directory exists
-        Directory.CreateDirectory(imageDirectory);
+        Directory.CreateDirectory(safeImageDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, imageDirectory, allowContainer: false, out _, out imageDirectoryError))
+        {
+            throw new InvalidOperationException($"Unsafe image output directory '{imageDirectory}' before write: {imageDirectoryError}");
+        }
+
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, outputPath, allowContainer: false, out safeOutputPath, out outputError))
+        {
+            throw new InvalidOperationException($"Unsafe image output path '{outputPath}' before write: {outputError}");
+        }
 
         // Save with format-specific options. The save runs synchronously on the caller's thread:
         // ImageService already processes several images in parallel, and libvips parallelises
@@ -1046,28 +1084,29 @@ internal sealed partial class NetVipsImageProcessor(
         switch (format.ToUpperInvariant())
         {
             case "WEBP":
-                image.Webpsave(outputPath, q: quality, effort: effort, keep: keep);
+                image.Webpsave(safeOutputPath, q: quality, effort: effort, keep: keep);
                 break;
 
             case "JPG":
             case "JPEG":
-                image.Jpegsave(outputPath, q: quality, keep: keep);
+                image.Jpegsave(safeOutputPath, q: quality, keep: keep);
                 break;
 
             case "AVIF":
                 // AVIF uses AV1 compression via HEIF container
-                image.Heifsave(outputPath, q: quality, compression: Enums.ForeignHeifCompression.Av1, effort: effort, keep: keep);
+                image.Heifsave(safeOutputPath, q: quality, compression: Enums.ForeignHeifCompression.Av1, effort: effort, keep: keep);
                 break;
 
             case "PNG":
-                image.Pngsave(outputPath, compression: 9, keep: keep);
+                image.Pngsave(safeOutputPath, compression: 9, keep: keep);
                 break;
 
             default:
                 throw new NotSupportedException($"Image format not supported: {format}");
         }
 
-        LogSavedVariant(logger, outputPath, width, height, format);
+        cancellationToken.ThrowIfCancellationRequested();
+        LogSavedVariant(logger, safeOutputPath, width, height, format);
 
         var variant = new ImageVariant
         {
@@ -1075,40 +1114,71 @@ internal sealed partial class NetVipsImageProcessor(
             Height = height,
             Format = format,
             Path = outputFileName,
-            Size = new FileInfo(outputPath).Length
+            Size = new FileInfo(safeOutputPath).Length
         };
 
-        return Task.FromResult(variant);
+        return variant;
     }
 
     /// <summary>
     /// Writes the untagged sRGB JPEG (<c>{size}.srgb.jpg</c>) that social previews of a P3 photo use.
     /// </summary>
-    private void SaveSocialCopy(Image srgb, string imageDirectory, int size, int quality)
+    private void SaveSocialCopy(Image srgb, string outputDirectory, string imageDirectory, int size, int quality, CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(imageDirectory);
-        var outputPath = Path.Combine(imageDirectory, SocialCopyFileName(size));
-        srgb.Jpegsave(outputPath, q: quality, keep: Enums.ForeignKeep.None);
-        LogSavedVariant(logger, outputPath, srgb.Width, srgb.Height, ImageGamut.SocialCopyFormat);
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, imageDirectory, allowContainer: false, out var safeImageDirectory, out var imageDirectoryError))
+        {
+            throw new InvalidOperationException($"Unsafe image output directory '{imageDirectory}': {imageDirectoryError}");
+        }
+
+        Directory.CreateDirectory(safeImageDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var outputPath = Path.Combine(safeImageDirectory, SocialCopyFileName(size));
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, outputPath, allowContainer: false, out var safeOutputPath, out var outputError))
+        {
+            throw new InvalidOperationException($"Unsafe social-copy output path '{outputPath}': {outputError}");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, outputPath, allowContainer: false, out safeOutputPath, out outputError))
+        {
+            throw new InvalidOperationException($"Unsafe social-copy output path '{outputPath}' before write: {outputError}");
+        }
+
+        srgb.Jpegsave(safeOutputPath, q: quality, keep: Enums.ForeignKeep.None);
+        cancellationToken.ThrowIfCancellationRequested();
+        LogSavedVariant(logger, safeOutputPath, srgb.Width, srgb.Height, ImageGamut.SocialCopyFormat);
     }
 
     /// <summary>
     /// Deletes social copies other than the one of <paramref name="keepSize"/> (all when <c>null</c>),
     /// e.g. after <c>wideGamut</c> was switched off or the sizes changed.
     /// </summary>
-    private static void RemoveStaleSocialCopies(string imageDirectory, int? keepSize)
+    private static void RemoveStaleSocialCopies(string outputDirectory, string imageDirectory, int? keepSize, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(imageDirectory))
         {
             return;
         }
 
-        var keep = keepSize is { } size ? SocialCopyFileName(size) : null;
-        foreach (var path in Directory.EnumerateFiles(imageDirectory, $"*.{ImageGamut.SocialCopyFormat}"))
+        if (!PathContainment.TryValidateContainedPath(outputDirectory, imageDirectory, allowContainer: false, out var safeImageDirectory, out var imageDirectoryError))
         {
-            if (!string.Equals(Path.GetFileName(path), keep, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Unsafe image output directory '{imageDirectory}': {imageDirectoryError}");
+        }
+
+        var keep = keepSize is { } size ? SocialCopyFileName(size) : null;
+        foreach (var path in Directory.EnumerateFiles(safeImageDirectory, $"*.{ImageGamut.SocialCopyFormat}"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!PathContainment.TryValidateContainedPath(outputDirectory, path, allowContainer: false, out var safePath, out var error))
             {
-                File.Delete(path);
+                throw new InvalidOperationException($"Unsafe stale social-copy path '{path}': {error}");
+            }
+
+            if (!string.Equals(Path.GetFileName(safePath), keep, StringComparison.Ordinal))
+            {
+                File.Delete(safePath);
             }
         }
     }

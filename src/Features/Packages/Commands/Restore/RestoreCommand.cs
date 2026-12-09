@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.CommandLine;
 using Microsoft.Extensions.Options;
 using Spectara.Revela.Core.Abstractions;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Services;
 using Spectara.Revela.Sdk;
@@ -92,11 +93,20 @@ internal sealed partial class RestoreCommand(
 
         var dependencies = dependencyScanner.GetDependencies();
         var activeTheme = dependencyScanner.GetActiveThemeName();
+        var invalidDependencies = dependencies
+            .Where(dependency => !PackageIdRules.IsValid(dependency.PackageId))
+            .ToList();
 
-        if (dependencies.Count == 0 && activeTheme is null)
+        if (invalidDependencies.Count > 0)
         {
-            AnsiConsole.MarkupLine($"{OutputMarkers.Success} No dependencies to restore.");
-            return 0;
+            AnsiConsole.MarkupLine($"{OutputMarkers.Error} dependencies.packages accepts package IDs only; local .nupkg files, file URLs and HTTP(S) URLs are not restore dependencies.");
+            foreach (var dependency in invalidDependencies)
+            {
+                var value = UrlRedaction.Redact(dependency.PackageId) ?? dependency.PackageId;
+                AnsiConsole.MarkupLine($"  {OutputMarkers.Error} [white]{Markup.Escape(value)}[/] is not a NuGet package ID.");
+            }
+
+            return 1;
         }
 
         AnsiConsole.MarkupLine("\n[bold]Checking dependencies...[/]\n");
@@ -118,33 +128,30 @@ internal sealed partial class RestoreCommand(
         }
 
         var themeMissing = false;
-        if (activeTheme is not null)
+        var themeName = Markup.Escape(activeTheme);
+        ITheme? theme;
+        try
         {
-            var themeName = Markup.Escape(activeTheme);
-            ITheme? theme;
-            try
-            {
-                theme = themeRegistry.Resolve(activeTheme, fullPath);
-            }
-            catch (InvalidOperationException ex)
-            {
-                AnsiConsole.MarkupLine($"  {OutputMarkers.Error} Theme [white]{themeName}[/] - [red]invalid[/]: {Markup.Escape(ex.Message)}");
-                AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"{OutputMarkers.Error} 1 theme(s) invalid; {missing.Count} dependency(ies) missing.");
-                AnsiConsole.MarkupLine("    Fix invalid local theme configuration before restoring dependencies. No packages were installed.");
-                return 1;
-            }
+            theme = themeRegistry.Resolve(activeTheme, fullPath);
+        }
+        catch (InvalidOperationException ex)
+        {
+            AnsiConsole.MarkupLine($"  {OutputMarkers.Error} Theme [white]{themeName}[/] - [red]invalid[/]: {Markup.Escape(UrlRedaction.RedactText(ex.Message))}");
+            AnsiConsole.WriteLine();
+            AnsiConsole.MarkupLine($"{OutputMarkers.Error} 1 theme(s) invalid; {missing.Count} dependency(ies) missing.");
+            AnsiConsole.MarkupLine("    Fix invalid local theme configuration before restoring dependencies. No packages were installed.");
+            return 1;
+        }
 
-            if (theme is not null)
-            {
-                var provider = installedThemes.Contains(theme) ? Markup.Escape(theme.Metadata.Id) : "local";
-                AnsiConsole.MarkupLine($"  {OutputMarkers.Success} Theme [white]{themeName}[/] [dim]({provider})[/]");
-            }
-            else
-            {
-                AnsiConsole.MarkupLine($"  {OutputMarkers.Error} Theme [white]{themeName}[/] - [yellow]missing[/] [dim](no installed or local theme has this name)[/]");
-                themeMissing = true;
-            }
+        if (theme is not null)
+        {
+            var provider = installedThemes.Contains(theme) ? Markup.Escape(theme.Metadata.Id) : "local";
+            AnsiConsole.MarkupLine($"  {OutputMarkers.Success} Theme [white]{themeName}[/] [dim]({provider})[/]");
+        }
+        else
+        {
+            AnsiConsole.MarkupLine($"  {OutputMarkers.Error} Theme [white]{themeName}[/] - [yellow]missing[/] [dim](no installed or local theme has this name)[/]");
+            themeMissing = true;
         }
 
         AnsiConsole.WriteLine();
@@ -152,7 +159,7 @@ internal sealed partial class RestoreCommand(
         var missingCount = missing.Count + (themeMissing ? 1 : 0);
         if (missingCount == 0)
         {
-            AnsiConsole.MarkupLine($"{OutputMarkers.Success} All {dependencies.Count + (activeTheme is null ? 0 : 1)} dependency(ies) are installed.");
+            AnsiConsole.MarkupLine($"{OutputMarkers.Success} All {dependencies.Count + 1} dependency(ies) are installed.");
             return 0;
         }
 
@@ -174,7 +181,7 @@ internal sealed partial class RestoreCommand(
             return 1;
         }
 
-        if (themeMissing && !await RestoreActiveThemeAsync(activeTheme!, installed, cancellationToken))
+        if (themeMissing && !await RestoreActiveThemeAsync(activeTheme, installed, cancellationToken))
         {
             return 1;
         }
@@ -230,12 +237,13 @@ internal sealed partial class RestoreCommand(
                                 source: null,
                                 cancellationToken: ct);
 
-                            if (result.Status != PackageInstallStatus.Installed || result.Package is not { } package)
+                            if (result is not PackageInstalled installedPackage)
                             {
                                 installFailed.Add((dep, "Installation failed (see logs)"));
                             }
                             else
                             {
+                                var package = installedPackage.Package;
                                 _ = await declarations.PinAsync(package.Id, package.Version, ct);
                                 installed.Add(package);
                             }
@@ -273,7 +281,7 @@ internal sealed partial class RestoreCommand(
             AnsiConsole.MarkupLine($"{OutputMarkers.Error} Failed to install {installFailed.Count} package(s):");
             foreach (var (dep, error) in installFailed)
             {
-                AnsiConsole.MarkupLine($"  {OutputMarkers.Error} {Markup.Escape(dep.PackageId)}: [dim]{Markup.Escape(error)}[/]");
+                AnsiConsole.MarkupLine($"  {OutputMarkers.Error} {Markup.Escape(dep.PackageId)}: [dim]{Markup.Escape(UrlRedaction.RedactText(error))}[/]");
             }
 
             AnsiConsole.WriteLine();
@@ -308,15 +316,15 @@ internal sealed partial class RestoreCommand(
 
         var result = PackageIdRules.IsValid(officialId)
             ? await installService.InstallAsync(officialId, PackageIds.ThemePackageType, version: null, source: null, cancellationToken)
-            : new PackageInstallResult(PackageInstallStatus.Failed);
-        if (result.Status != PackageInstallStatus.Installed)
+            : new PackageInstallFailed();
+        if (result is not PackageInstalled installedPackage)
         {
             AnsiConsole.MarkupLine($"{OutputMarkers.Error} Theme [white]{name}[/] could not be resolved: no installed or local theme has this name, no declared dependency provides it, and the official package [white]{Markup.Escape(officialId)}[/] could not be installed.");
             AnsiConsole.MarkupLine("    Add the package that provides this theme to [cyan]dependencies.packages[/] in project.json, or change [cyan]theme.name[/].");
             return false;
         }
 
-        var package = result.Package!;
+        var package = installedPackage.Package;
         AnsiConsole.MarkupLine($"  {OutputMarkers.Success} Theme [white]{Markup.Escape(package.Id)}[/] [dim]{Markup.Escape(package.Version)}[/]");
         return true;
     }

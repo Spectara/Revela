@@ -18,7 +18,7 @@ namespace Spectara.Revela.Sdk.Configuration;
 /// </list>
 /// </para>
 /// <para>
-/// If not specified, defaults to standard Revela project structure.
+/// If missing or blank, paths default to the standard Revela project structure.
 /// </para>
 /// <example>
 /// <code>
@@ -60,17 +60,25 @@ public sealed class PathsConfig
     /// Source directory containing images to process.
     /// </summary>
     /// <remarks>
-    /// Can be relative to project root or an absolute path.
+    /// Can be relative to project root or an absolute path. Missing or blank uses "source".
     /// Use absolute paths for cloud-synced folders (OneDrive, Dropbox, iCloud).
     /// </remarks>
-    public string Source { get; set; } = "source";
+    public string Source
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "source" : value;
+    } = "source";
 
     /// <summary>
     /// Output directory for generated site files.
     /// </summary>
     /// <remarks>
-    /// Can be relative to project root or an absolute path.
+    /// Can be relative to project root or an absolute path. Missing or blank uses "output".
     /// Use absolute paths for direct webserver deployment.
     /// </remarks>
-    public string Output { get; set; } = "output";
+    public string Output
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "output" : value;
+    } = "output";
 }

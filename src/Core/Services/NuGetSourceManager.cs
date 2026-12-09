@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Options;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Core.Models;
 using Spectara.Revela.Sdk;
 using Spectara.Revela.Sdk.Configuration;
@@ -30,7 +32,8 @@ public sealed partial class NuGetSourceManager(
     ILogger<NuGetSourceManager> logger,
     IOptionsMonitor<DependenciesConfig> dependenciesConfig,
     IOptions<ProjectEnvironment> projectEnvironment,
-    IGlobalConfigManager globalConfigManager) : INuGetSourceManager
+    IGlobalConfigManager globalConfigManager,
+    IConfiguration configuration) : INuGetSourceManager
 {
     private const string FeedsSection = DependenciesConfig.Section + ":feeds";
     private const string ProjectFileName = "project.json";
@@ -107,10 +110,8 @@ public sealed partial class NuGetSourceManager(
         // Merged feeds (revela.json → project.json → environment), read once per call
         foreach (var (name, url) in dependenciesConfig.CurrentValue.Feeds)
         {
-            // Fail safe: when project.json cannot be read, every feed not declared globally counts as a project feed.
-            var declaredByProject = projectDirectory is not null && (projectFeeds is null
-                ? !globalFeeds.ContainsKey(name)
-                : projectFeeds.TryGetValue(name, out var projectUrl) && string.Equals(projectUrl, url, StringComparison.Ordinal));
+            var origin = GetFeedOrigin(name, url, globalFeeds, projectFeeds);
+            var declaredByProject = origin is FeedOrigin.Project;
 
             var resolvedUrl = declaredByProject
                 ? ResolveFeedLocation(url, projectDirectory!)
@@ -118,11 +119,17 @@ public sealed partial class NuGetSourceManager(
 
             var isProjectFeed = declaredByProject
                 && !(globalFeeds.TryGetValue(name, out var globalUrl)
-                    && string.Equals(ResolveFeedLocation(globalUrl, globalDirectory), resolvedUrl, StringComparison.OrdinalIgnoreCase));
+                    && LocationsEqual(
+                        ResolveFeedLocation(globalUrl, globalDirectory),
+                        resolvedUrl));
 
             if (isProjectFeed)
             {
-                LogProjectFeedFound(name, resolvedUrl);
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    var redactedLocation = UrlRedaction.Redact(resolvedUrl);
+                    LogProjectFeedFound(name, redactedLocation);
+                }
             }
 
             var location = url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
@@ -179,6 +186,96 @@ public sealed partial class NuGetSourceManager(
     }
 
     /// <summary>
+    /// Determines the highest-priority provider that supplied an effective feed value.
+    /// </summary>
+    /// <remarks>
+    /// Merged options intentionally forget where a value came from. Consult the real
+    /// <see cref="IConfigurationRoot"/> providers instead, so a trusted environment override
+    /// is not misclassified because an untrusted project file also contains the same key.
+    /// Unknown providers fail closed when the effective value is present in project.json.
+    /// </remarks>
+    private FeedOrigin GetFeedOrigin(
+        string name,
+        string effectiveValue,
+        IReadOnlyDictionary<string, string> globalFeeds,
+        IReadOnlyDictionary<string, string>? projectFeeds)
+    {
+        if (configuration is IConfigurationRoot root)
+        {
+            var key = ConfigurationPath.Combine(FeedsSection, name);
+            foreach (var provider in root.Providers.Reverse())
+            {
+                if (!provider.TryGet(key, out var providerValue) || providerValue is null)
+                {
+                    continue;
+                }
+
+                if (provider is EnvironmentVariablesConfigurationProvider)
+                {
+                    return FeedOrigin.Environment;
+                }
+
+                if (provider is FileConfigurationProvider fileProvider)
+                {
+                    var providerPath = GetProviderPath(fileProvider);
+                    if (PathsEqual(providerPath, globalConfigManager.ConfigFilePath))
+                    {
+                        return FeedOrigin.Global;
+                    }
+
+                    if (PathsEqual(providerPath, ProjectConfigPath))
+                    {
+                        return FeedOrigin.Project;
+                    }
+                }
+
+                break;
+            }
+        }
+
+        if (projectFeeds?.TryGetValue(name, out var projectValue) is true
+            && string.Equals(projectValue, effectiveValue, StringComparison.Ordinal))
+        {
+            return FeedOrigin.Project;
+        }
+
+        if (globalFeeds.TryGetValue(name, out var globalValue)
+            && string.Equals(globalValue, effectiveValue, StringComparison.Ordinal))
+        {
+            return FeedOrigin.Global;
+        }
+
+        return projectFeeds is null && !globalFeeds.ContainsKey(name)
+            ? FeedOrigin.Project
+            : FeedOrigin.Environment;
+    }
+
+    private static string? GetProviderPath(FileConfigurationProvider provider)
+    {
+        var sourcePath = provider.Source.Path;
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return null;
+        }
+
+        var physicalPath = provider.Source.FileProvider?.GetFileInfo(sourcePath).PhysicalPath;
+        return Path.GetFullPath(physicalPath ?? sourcePath);
+    }
+
+    private static bool PathsEqual(string? first, string? second)
+    {
+        if (first is null || second is null)
+        {
+            return false;
+        }
+
+        return string.Equals(
+            Path.GetFullPath(first),
+            Path.GetFullPath(second),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Resolves a feed location, keeping HTTP URLs and absolute paths unchanged.
     /// </summary>
     /// <param name="url">The URL or path to resolve.</param>
@@ -200,6 +297,35 @@ public sealed partial class NuGetSourceManager(
         return Path.GetFullPath(Path.Combine(baseDirectory, url));
     }
 
+    /// <summary>
+    /// Compares two configured feed locations for trust-equivalent identity.
+    /// </summary>
+    /// <remarks>
+    /// URI scheme and host are case-insensitive. Authority details, escaped path, query and
+    /// fragment are ordinal because changing any of them can change the authenticated resource.
+    /// </remarks>
+    internal static bool LocationsEqual(string first, string second)
+    {
+        if (Uri.TryCreate(first, UriKind.Absolute, out var firstUri)
+            && Uri.TryCreate(second, UriKind.Absolute, out var secondUri)
+            && !firstUri.IsFile
+            && !secondUri.IsFile)
+        {
+            return firstUri.Scheme.Equals(secondUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                && firstUri.IdnHost.Equals(secondUri.IdnHost, StringComparison.OrdinalIgnoreCase)
+                && firstUri.Port == secondUri.Port
+                && firstUri.UserInfo.Equals(secondUri.UserInfo, StringComparison.Ordinal)
+                && firstUri.GetComponents(UriComponents.Path, UriFormat.UriEscaped)
+                    .Equals(secondUri.GetComponents(UriComponents.Path, UriFormat.UriEscaped), StringComparison.Ordinal)
+                && firstUri.GetComponents(UriComponents.Query, UriFormat.UriEscaped)
+                    .Equals(secondUri.GetComponents(UriComponents.Query, UriFormat.UriEscaped), StringComparison.Ordinal)
+                && firstUri.GetComponents(UriComponents.Fragment, UriFormat.UriEscaped)
+                    .Equals(secondUri.GetComponents(UriComponents.Fragment, UriFormat.UriEscaped), StringComparison.Ordinal);
+        }
+
+        return PathsEqual(first, second);
+    }
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Feed '{Name}' ({Location}) is declared only in project.json and requires consent")]
     private partial void LogProjectFeedFound(string name, string location);
 
@@ -208,4 +334,11 @@ public sealed partial class NuGetSourceManager(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Using bundled packages from '{BundledDirectory}'")]
     private partial void LogUsingBundledPackages(string bundledDirectory);
+
+    private enum FeedOrigin
+    {
+        Global,
+        Project,
+        Environment
+    }
 }

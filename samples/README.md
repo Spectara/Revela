@@ -1,71 +1,121 @@
 # Revela Sample Sites
 
-This directory contains example sites for testing and demonstration purposes.
+The samples are real Revela projects used as documentation fixtures,
+integration-test inputs and manual smoke tests.
 
 ## Samples
 
-### OneDrive (`onedrive/`)
+| Sample | Purpose | PR verification |
+|--------|---------|-----------------|
+| [`showcase/`](showcase/) | Filter galleries, shared `_images/`, EXIF, statistics and photo viewer modes | Generated and checked |
+| [`calendar/`](calendar/) | Local iCalendar input plus Calendar plugin page templates | Generated and checked |
+| [`revela-website/`](revela-website/) | Product website, documentation navigation and Lumina theme overrides | Generated and checked |
+| [`onedrive/`](onedrive/) | Download a shared OneDrive folder and generate a site from it | Not run in PR CI; opt-in release check |
 
-Sample project for testing the OneDrive Source Plugin. Downloads images from a shared OneDrive folder.
+`showcase` and `revela-website` contain the images needed for deterministic local
+generation. The website's optional homepage photo strip is ignored and is synced
+during deployment. The OneDrive sample's downloaded source is ignored by Git
+and requires a real sync.
 
-**Structure:**
-```
-onedrive/
-├── plugins/
-│   └── Spectara.Revela.Plugins.Source.OneDrive.json  # OneDrive plugin configuration
-├── project.json        # Project configuration
-├── site.json           # Site metadata
-├── source/             # Downloaded images (gitignored)
-└── output/             # Generated site (gitignored)
-```
+## Generate a Sample From the Repository
 
-**Usage:**
-```bash
-cd samples/onedrive
+Use `Cli.Embedded` for repository samples. It links the built-in plugins and
+themes needed by the examples:
 
-# Sync images from OneDrive share
-revela source onedrive sync
-
-# Generate site
-revela generate all
+```powershell
+Push-Location samples/showcase
+dotnet run --project ../../src/Cli.Embedded -- generate all
+Pop-Location
 ```
 
-> **Note:** The `source/` and `output/` folders are excluded from Git.
-> Run `revela source onedrive sync` to populate them.
+For individual pipeline steps:
 
-## Git Exclusions
-
-The following paths are excluded from version control:
-
-```gitignore
-samples/**/source/    # Downloaded/input images
-samples/**/output/    # Generated output
-samples/**/.revela/   # Revela's local data, one folder per owner (core and plugins)
+```powershell
+Push-Location samples/showcase
+dotnet run --project ../../src/Cli.Embedded -- generate scan
+dotnet run --project ../../src/Cli.Embedded -- generate images
+dotnet run --project ../../src/Cli.Embedded -- generate pages
+Pop-Location
 ```
 
-`.revela/` is local build data like `output/`, so ignore it entirely. On a build
-server that keeps its working directory between runs, keep `.revela/` together with
-`output/` to avoid re-encoding every image; back it up if a plugin keeps durable data there.
+Run commands from the sample directory because Revela treats the current folder
+as the project. Use `samples/revela-website` or `samples/calendar` in place of
+`samples/showcase` for those examples. OneDrive additionally requires:
 
-This keeps the repository small while allowing real test data via plugins.
+```powershell
+Push-Location samples/onedrive
+dotnet run --project ../../src/Cli.Embedded -- source onedrive sync
+dotnet run --project ../../src/Cli.Embedded -- generate all
+Pop-Location
+```
 
-## Adding New Samples
+## Sample Conventions
 
-1. Create a new directory under `samples/`
-2. Add `project.json` configuration
-3. Add `site.json` with site metadata
-4. Create `source/` directory with images (or use a source plugin)
-5. Document in this README
+Every page is described by `_index.revela`, with TOML front matter delimited by
+`+++`:
 
-## Usage in Tests
+```toml
++++
+title = "About"
+description = "About this portfolio"
+template = "page"
++++
+
+Write the page body in Markdown below the closing delimiter.
+```
+
+Generated `output/`, `.revela/` build data and the OneDrive-only downloaded source
+are not committed. Sample-specific exceptions are documented in the sample
+README or `.gitignore`.
+
+## Verification
+
+The PR workflow builds `Cli.Embedded` once, generates fresh temporary copies of
+the three Git-tracked sites and verifies:
+
+- every non-container `_index.revela` has a non-empty HTML page;
+- local links, `srcset` image references and CSS `url(...)` targets resolve;
+- generated theme assets and expected image variants exist;
+- the website output contains the expected `CNAME` and `.nojekyll`.
+
+Run the same check after building `Cli.Embedded` in Release:
+
+```powershell
+.\scripts\verify-samples.ps1 -Configuration Release
+```
+
+The script uses temporary copies, so it does not modify checked-in samples.
+
+For the OneDrive sample, run
+[`test-release.ps1 -IncludeOneDrive`](../docs/development.md#test-a-local-build).
+It syncs the real share into a fresh project and checks the generated site.
+
+## Integration Tests
+
+Tests use MSTest v4, not xUnit or NUnit. Synthetic projects use the real
+filesystem fixtures:
 
 ```csharp
-// Integration tests can reference samples
-var samplePath = Path.Combine(
-    TestContext.CurrentContext.TestDirectory,
-    "..", "..", "..", "..", "samples", "onedrive");
+using var project = TestProject.Create(p => p
+    .WithProjectJson(new
+    {
+        project = new { name = "Sample Test" },
+        theme = new { name = "Lumina" }
+    })
+    .AddGallery("Landscapes", gallery => gallery
+        .WithMarkdown("# Landscapes")
+        .AddRealImage("sunset.jpg", 1920, 1080)));
 
-// Use ISiteGenerationService (resolve from DI)
-var service = serviceProvider.GetRequiredService<ISiteGenerationService>();
-await service.GenerateAsync(samplePath, CancellationToken.None);
+using var host = RevelaTestHost.Build(project.RootPath, services =>
+{
+    services.AddRevelaCommands();
+    services.AddGenerateFeature();
+    services.AddSingleton<ITheme>(new LuminaTheme());
+});
+
+var scan = await host.Services.GetRequiredService<IContentService>().ScanAsync();
+Assert.IsTrue(scan.Success, scan.ErrorMessage);
 ```
+
+For an example that renders the checked-in website rather than synthetic content,
+see [`WebsiteThemeEndToEndTests`](../tests/Integration/WebsiteThemeEndToEndTests.cs).

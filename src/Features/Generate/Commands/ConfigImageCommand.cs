@@ -100,20 +100,7 @@ internal sealed partial class ConfigImageCommand(
             return 1;
         }
 
-        // Theme must be selected - only theme knows which image sizes make sense
-        var themeName = themeConfig.CurrentValue.Name;
-        if (string.IsNullOrWhiteSpace(themeName))
-        {
-            ErrorPanels.ShowError(
-                "No Theme Selected",
-                "[yellow]Image configuration depends on the selected theme.[/]\n" +
-                "[dim]Only the theme knows which image sizes are optimal for its layout.[/]\n\n" +
-                "[bold]Run first:[/] [cyan]revela config theme[/]");
-            return 1;
-        }
-
-        // Load theme defaults for format quality defaults
-        var themeDefaults = LoadThemeDefaults(themeName);
+        var themeDefaults = LoadThemeDefaults(themeConfig.CurrentValue.Name);
 
         // Non-interactive mode if argument provided
         if (!string.IsNullOrEmpty(formatsArg))

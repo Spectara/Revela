@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Spectara.Revela.Core.Helpers;
 using Spectara.Revela.Sdk.Configuration;
 
 namespace Spectara.Revela.Features.Packages.Commands.Restore;
@@ -37,9 +38,9 @@ internal interface IDependencyScanner
     IReadOnlyList<RequiredDependency> GetDependencies();
 
     /// <summary>
-    /// Gets the configured active theme name (<c>theme.name</c>), or <c>null</c> when not set.
+    /// Gets the active theme name (<c>theme.name</c>, or the default theme when not set).
     /// </summary>
-    string? GetActiveThemeName();
+    string GetActiveThemeName();
 }
 
 /// <summary>
@@ -59,7 +60,11 @@ internal sealed partial class DependencyScanner(
 
         foreach (var dependency in dependencies)
         {
-            LogPackageFound(dependency.PackageId, dependency.Version);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var packageId = UrlRedaction.Redact(dependency.PackageId) ?? dependency.PackageId;
+                LogPackageFound(packageId, dependency.Version);
+            }
         }
 
         LogDependenciesFound(dependencies.Count);
@@ -67,11 +72,7 @@ internal sealed partial class DependencyScanner(
     }
 
     /// <inheritdoc />
-    public string? GetActiveThemeName()
-    {
-        var name = themeOptions.CurrentValue.Name;
-        return string.IsNullOrWhiteSpace(name) ? null : name;
-    }
+    public string GetActiveThemeName() => themeOptions.CurrentValue.Name;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Found package dependency '{PackageId}' version '{Version}'")]
     private partial void LogPackageFound(string packageId, string? version);

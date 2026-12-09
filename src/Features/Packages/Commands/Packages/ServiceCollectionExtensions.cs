@@ -18,7 +18,11 @@ internal static class ServiceCollectionExtensions
         services.AddTransient<PackagesCommand>();
 
         // Subcommands - RefreshCommand needs HttpClient for NuGet Search API
-        services.AddHttpClient<RefreshCommand>();
+        services.AddHttpClient<RefreshCommand>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            });
         services.AddTransient<SearchCommand>();
 
         return services;

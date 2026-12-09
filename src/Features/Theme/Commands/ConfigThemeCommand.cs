@@ -103,7 +103,7 @@ internal sealed partial class ConfigThemeCommand(
         }
 
         var current = themeService.GetCurrentTheme();
-        var currentThemeName = Sdk.Configuration.ThemeConfig.ResolveName(current.ThemeName);
+        var currentThemeName = current.ThemeName;
         var listResult = await themeService.ListAsync(cancellationToken: cancellationToken);
 
         if (listResult.Installed.Count == 0)
@@ -184,10 +184,9 @@ internal sealed partial class ConfigThemeCommand(
             clearViewer = viewer is null;
         }
 
+        // An explicit or prompted choice is always written, so project.json shows the active theme.
         var result = await themeService.UpdateAsync(
-            new ThemeUpdateRequest(themeArg is null && selectedTheme.Equals(currentThemeName, StringComparison.OrdinalIgnoreCase)
-                ? null
-                : selectedTheme, viewer, clearViewer),
+            new ThemeUpdateRequest(themeArg is not null || promptForTheme ? selectedTheme : null, viewer, clearViewer),
             cancellationToken);
         if (!result.Success)
         {

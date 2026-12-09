@@ -372,7 +372,7 @@ public sealed class WideGamutTests
         var start = html.IndexOf(prefix, StringComparison.Ordinal);
         Assert.IsGreaterThanOrEqualTo(0, start, $"{name}: no og:image.");
         start += prefix.Length;
-        return html[start..html.IndexOf('"', start)];
+        return html[start..html.IndexOf('"', start, StringComparison.Ordinal)];
     }
 
     private static string WriteProfile(TestProject project, byte[] profile)

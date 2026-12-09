@@ -105,6 +105,16 @@ public sealed class InfoCommandTests
         Assert.Contains("revela plugin list", output);
     }
 
+    [TestMethod]
+    [DataRow(true, "Active theme: Lumina")]
+    [DataRow(false, "Active theme: (no project)")]
+    public void Execute_ThemeNameNotConfigured_ShowsDefaultThemeOnlyInsideProject(bool inProject, string expected)
+    {
+        var output = RunQuiet(CreateCommand(inProject: inProject).Create());
+
+        Assert.Contains(expected, output);
+    }
+
     private static string RunQuiet(Command command)
     {
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
@@ -131,7 +141,7 @@ public sealed class InfoCommandTests
         }
     }
 
-    private static InfoCommand CreateCommand(HostKind kind = HostKind.Full, bool withPackages = false)
+    private static InfoCommand CreateCommand(HostKind kind = HostKind.Full, bool withPackages = false, bool inProject = false)
     {
         var buildInfo = Substitute.For<IBuildInfo>();
         buildInfo.Kind.Returns(kind);
@@ -161,7 +171,10 @@ public sealed class InfoCommandTests
         var themeConfig = Substitute.For<IOptionsMonitor<ThemeConfig>>();
         themeConfig.CurrentValue.Returns(new ThemeConfig());
 
-        return new InfoCommand(buildInfo, packageContext, themeConfig);
+        var configService = Substitute.For<IConfigService>();
+        configService.IsProjectInitialized().Returns(inProject);
+
+        return new InfoCommand(buildInfo, packageContext, configService, themeConfig);
     }
 
     private static PackageMetadata Metadata(string id, string name, string version) => new()
