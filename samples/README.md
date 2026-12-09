@@ -10,13 +10,12 @@ integration-test inputs and manual smoke tests.
 | [`showcase/`](showcase/) | Filter galleries, shared `_images/`, EXIF, statistics and photo viewer modes | Generated and checked |
 | [`calendar/`](calendar/) | Local iCalendar input plus Calendar plugin page templates | Generated and checked |
 | [`revela-website/`](revela-website/) | Product website, documentation navigation and Lumina theme overrides | Generated and checked |
-| [`onedrive/`](onedrive/) | OneDrive Source configuration and `_index.revela` examples | Checked-in source generated; remote sync is not run |
+| [`onedrive/`](onedrive/) | OneDrive Source configuration and `_index.revela` examples | Offline fixture generated; remote sync is not run |
 
 `showcase` and `revela-website` contain the images needed for deterministic local
 generation. The website's optional homepage photo strip is ignored and is synced
-during deployment. The `onedrive` source tree is intentionally ignored by that
-sample's local `.gitignore`; its checked-in metadata files document the expected
-layout.
+during deployment. The OneDrive download directory is ignored by Git. The
+verifier uses [`onedrive/offline-source/`](onedrive/offline-source/) instead.
 
 ## Generate a Sample From the Repository
 

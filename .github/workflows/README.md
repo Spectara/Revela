@@ -107,9 +107,10 @@ temporary directory, so generation cannot rewrite checked-in source or output.
 The same `scripts/verify-samples.ps1` checker verifies the deployed website
 after generation, avoiding separate marker/link check implementations.
 
-The OneDrive sample is generated from checked-in `_index.revela` metadata but is
-not synced in PR CI because that would require network access to its public
-share. Its remote command coverage remains in the plugin tests.
+The OneDrive sample is generated from its checked-in
+[`offline-source/`](../../samples/onedrive/offline-source/) fixture, staged as
+`source/`. The verifier ignores local OneDrive downloads and does not sync the
+public share. Its remote command coverage remains in the plugin tests.
 
 ## Release Stages
 

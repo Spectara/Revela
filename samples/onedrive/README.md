@@ -82,8 +82,8 @@ Optional page body in Markdown.
 
 ## Representative Layout
 
-The remote share controls the complete downloaded tree. The checked-in metadata
-illustrates this layout:
+The remote share controls the complete downloaded tree. A synced project can
+have a layout like this:
 
 ```text
 onedrive/
@@ -107,8 +107,8 @@ onedrive/
 `source/` is ignored by `samples/onedrive/.gitignore`, while `output/` and
 Revela's `.revela/` data are ignored by the repository-level `.gitignore`.
 
-The share URL in `project.json` is public and read-only. PR CI generates the
-checked-in metadata without contacting OneDrive; the network sync is excluded
-because it requires the remote share. Sync commands and configuration are
-covered by the plugin's tests and the product website's
+The share URL in `project.json` is public and read-only. PR CI copies
+[`offline-source/`](offline-source/) into `source/` in a temporary sample project.
+It neither reads local downloads nor contacts OneDrive. Sync commands and
+configuration are covered by the plugin's tests and the product website's
 [OneDrive Source documentation](https://revela.website/docs/plugins/source-onedrive/).

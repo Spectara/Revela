@@ -6,7 +6,7 @@
     Validates the sample source conventions, generates local-only samples with
     Cli.Embedded, and checks the resulting pages, local links, assets, images,
     CNAME and .nojekyll files. The OneDrive project is generated from its
-    checked-in metadata only; no network sync is performed.
+    checked-in offline source, not from the local sync directory.
 
 .PARAMETER Samples
     Samples to generate. Supported values are showcase, calendar, onedrive and
@@ -102,7 +102,9 @@ function Copy-Sample {
         [string]$Source,
 
         [Parameter(Mandatory)]
-        [string]$Target
+        [string]$Target,
+
+        [switch]$UseOfflineSource
     )
 
     New-Item -ItemType Directory -Path $Target -Force | Out-Null
@@ -111,8 +113,17 @@ function Copy-Sample {
             continue
         }
 
+        if ($UseOfflineSource -and $item.Name -eq 'source') {
+            continue
+        }
+
+        $targetName = if ($UseOfflineSource -and $item.Name -eq 'offline-source') {
+            'source'
+        } else {
+            $item.Name
+        }
         Copy-Item -LiteralPath $item.FullName `
-            -Destination (Join-Path $Target $item.Name) `
+            -Destination (Join-Path $Target $targetName) `
             -Recurse -Force
     }
 }
@@ -388,15 +399,16 @@ try {
             throw "Unknown sample '$sampleName'."
         }
 
-        Test-SampleSource -SamplePath $sourceSample
-
         if ($UseExistingOutput) {
+            Test-SampleSource -SamplePath $sourceSample
             Test-GeneratedSite -SampleName $sampleName -SamplePath $sourceSample
             continue
         }
 
         $stagedSample = Join-Path $stagingRoot $sampleName
-        Copy-Sample -Source $sourceSample -Target $stagedSample
+        Copy-Sample -Source $sourceSample -Target $stagedSample `
+            -UseOfflineSource:($sampleName -eq 'onedrive')
+        Test-SampleSource -SamplePath $stagedSample
         if ($sampleName -eq 'revela-website') {
             Set-VerificationDownloadUrls -SamplePath $stagedSample
         }
