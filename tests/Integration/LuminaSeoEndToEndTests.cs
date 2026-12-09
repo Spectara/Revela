@@ -272,6 +272,45 @@ public sealed partial class LuminaSeoEndToEndTests
         Assert.AreEqual(handWritten, await File.ReadAllTextAsync(outputPage));
     }
 
+    [TestMethod]
+    public async Task RenderAsync_LinkedStaticNotFoundPage_RendersThemeFallback()
+    {
+        using var project = TestProject.Create(p => p
+            .WithProjectJson(new { project = new { name = "Linked 404" }, theme = new { name = "Lumina" } })
+            .WithSiteJson(new { title = "Linked 404", author = "Test", language = "en" }));
+        var staticDirectory = Path.Combine(project.SourcePath, ProjectPaths.Static);
+        Directory.CreateDirectory(staticDirectory);
+        var overridePath = Path.Combine(staticDirectory, "404.html");
+        var linkTarget = Path.Combine(project.RootPath, "linked-page.html");
+        await File.WriteAllTextAsync(linkTarget, "<!DOCTYPE html><title>Linked override</title>");
+        try
+        {
+            File.CreateSymbolicLink(overridePath, linkTarget);
+        }
+        catch (Exception exception) when (exception is PlatformNotSupportedException || (OperatingSystem.IsWindows()
+            && (exception is IOException or UnauthorizedAccessException)))
+        {
+            Assert.Inconclusive($"Cannot create a file link in this test environment: {exception.Message}");
+            return;
+        }
+
+        Assert.IsTrue(File.Exists(overridePath));
+        using var host = RevelaTestHost.Build(project.RootPath, services =>
+        {
+            services.AddRevelaCommands();
+            services.AddGenerateFeature();
+            services.AddSingleton<ITheme>(new LuminaTheme());
+        });
+        var content = host.Services.GetRequiredService<IContentService>();
+        var render = host.Services.GetRequiredService<IRenderService>();
+        Assert.IsTrue((await content.ScanAsync()).Success);
+        Assert.IsTrue((await render.RenderAsync()).Success);
+
+        var output = await File.ReadAllTextAsync(Path.Combine(project.OutputPath, "404.html"));
+        Assert.Contains("<h1>Page not found</h1>", output);
+        Assert.DoesNotContain("Linked override", output);
+    }
+
     private sealed record RenderedSite(IReadOnlyDictionary<string, string> Pages, string? Sitemap);
 
     /// <summary>

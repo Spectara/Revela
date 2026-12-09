@@ -107,8 +107,10 @@ onedrive/
 `source/` is ignored by `samples/onedrive/.gitignore`, while `output/` and
 Revela's `.revela/` data are ignored by the repository-level `.gitignore`.
 
-The share URL in `project.json` is public and read-only. PR CI copies
-[`offline-source/`](offline-source/) into `source/` in a temporary sample project.
-It neither reads local downloads nor contacts OneDrive. Sync commands and
-configuration are covered by the plugin's tests and the product website's
+The share URL in `project.json` is public and read-only. PR CI does not run this
+network-dependent sample. The opt-in
+[`test-release.ps1 -IncludeOneDrive`](../../docs/development.md#test-a-local-build)
+syncs the share into a fresh project, checks that it downloaded nonempty files,
+and verifies the generated home page, theme CSS and image variants. For more
+about sync and configuration, see the product website's
 [OneDrive Source documentation](https://revela.website/docs/plugins/source-onedrive/).

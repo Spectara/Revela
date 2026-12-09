@@ -177,9 +177,8 @@ public sealed class NupkgExtractor(ILogger<NupkgExtractor> logger)
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var rootContainer = Path.GetPathRoot(targetDirFull) ?? targetDirFull;
-            EnsureDirectoryExistsWithinRoot(rootContainer, targetDirFull);
-            EnsureDirectoryExistsWithinRoot(rootContainer, commitDir);
+            PathContainment.EnsureDirectoryExistsWithinRoot(targetDirFull, targetDirFull);
+            PathContainment.EnsureDirectoryExistsWithinRoot(targetDirFull, commitDir);
             foreach (var stagedFile in Directory.EnumerateFiles(stagingDir))
             {
                 var fileName = Path.GetFileName(stagedFile)
@@ -193,7 +192,7 @@ public sealed class NupkgExtractor(ILogger<NupkgExtractor> logger)
                 var commitDirectory = Path.GetDirectoryName(safeCommitFile);
                 if (!string.IsNullOrEmpty(commitDirectory))
                 {
-                    EnsureDirectoryExistsWithinRoot(rootContainer, commitDirectory);
+                    PathContainment.EnsureDirectoryExistsWithinRoot(targetDirFull, commitDirectory);
                 }
 
                 File.Copy(stagedFile, safeCommitFile, overwrite: true);
@@ -210,43 +209,6 @@ public sealed class NupkgExtractor(ILogger<NupkgExtractor> logger)
             {
                 Directory.Delete(commitDir, recursive: true);
             }
-        }
-    }
-
-    private static void EnsureDirectoryExistsWithinRoot(string rootDirectory, string directoryPath)
-    {
-        var root = PathContainment.Normalize(rootDirectory);
-        var directory = Path.GetFullPath(directoryPath);
-        if (!PathContainment.TryValidateContainedPath(root, directory, allowContainer: true, out var safeDirectory, out var directoryError))
-        {
-            throw new InvalidOperationException($"Unsafe path '{directoryPath}' under '{rootDirectory}': {directoryError}");
-        }
-
-        if (Directory.Exists(safeDirectory))
-        {
-            if ((File.GetAttributes(safeDirectory) & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new InvalidOperationException($"Directory '{safeDirectory}' is a reparse point.");
-            }
-
-            return;
-        }
-
-        var parent = Path.GetDirectoryName(safeDirectory);
-        if (!string.IsNullOrEmpty(parent) && !string.Equals(parent, root, PathContainment.GetPathComparison()))
-        {
-            EnsureDirectoryExistsWithinRoot(root, parent);
-        }
-
-        Directory.CreateDirectory(safeDirectory);
-        if (!PathContainment.TryValidateContainedPath(root, safeDirectory, allowContainer: true, out var createdDirectory, out var createdError))
-        {
-            throw new InvalidOperationException($"Unsafe path '{directoryPath}' under '{rootDirectory}': {createdError}");
-        }
-
-        if ((File.GetAttributes(createdDirectory) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidOperationException($"Directory '{createdDirectory}' is a reparse point.");
         }
     }
 

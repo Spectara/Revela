@@ -45,10 +45,10 @@ public static class PathContainment
     /// Validates a path before a filesystem operation.
     /// </summary>
     /// <remarks>
-    /// The containing directory is the trust boundary and may itself be a configured link.
-    /// Descendant links are rejected, including links in missing-path prefixes, so a checked path
-    /// cannot be redirected outside the boundary through a symbolic link, junction or other
-    /// reparse point. Call this again immediately before a sensitive commit/open.
+    /// The containing directory is the trust boundary; neither it nor its ancestors are checked
+    /// for links. Descendant links, including those in prefixes of missing paths, are rejected.
+    /// This prevents redirection through a symbolic link, junction or other reparse point.
+    /// Call this again immediately before a sensitive commit/open.
     /// </remarks>
     /// <param name="containerPath">The containing directory.</param>
     /// <param name="path">The path to validate.</param>
@@ -100,11 +100,53 @@ public static class PathContainment
         return true;
     }
 
+    /// <summary>
+    /// Ensures <paramref name="directoryPath"/> exists at or below <paramref name="rootDirectory"/>.
+    /// </summary>
+    /// <remarks>
+    /// The selected root and its descendants must not be reparse points. Ancestors of the root
+    /// are part of the configured path and are not checked for links.
+    /// </remarks>
+    public static void EnsureDirectoryExistsWithinRoot(string rootDirectory, string directoryPath)
+    {
+        var root = Normalize(rootDirectory);
+        var directory = ValidateDirectoryWithinRoot(root, directoryPath);
+        if (Directory.Exists(directory))
+        {
+            return;
+        }
+
+        var parent = Path.GetDirectoryName(directory);
+        if (parent is not null && !string.Equals(directory, root, GetPathComparison()))
+        {
+            EnsureDirectoryExistsWithinRoot(root, parent);
+        }
+
+        Directory.CreateDirectory(directory);
+        _ = ValidateDirectoryWithinRoot(root, directory);
+    }
+
     /// <summary>Gets the platform comparison appropriate for filesystem paths.</summary>
     public static StringComparison GetPathComparison() =>
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
+
+    private static string ValidateDirectoryWithinRoot(string root, string path)
+    {
+        // Unlike the generic containment check, directory creation forbids even a dangling root link.
+        if (IsReparsePoint(root))
+        {
+            throw new InvalidOperationException($"Directory '{root}' is a reparse point.");
+        }
+
+        if (!TryValidateContainedPath(root, path, allowContainer: true, out var directory, out var error))
+        {
+            throw new InvalidOperationException($"Unsafe path '{path}' under '{root}': {error}");
+        }
+
+        return directory;
+    }
 
     private static string GetRelativePath(string containerPath, string path) =>
         Path.GetRelativePath(Normalize(containerPath), Normalize(path));

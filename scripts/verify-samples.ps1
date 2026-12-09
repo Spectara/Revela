@@ -5,12 +5,11 @@
 .DESCRIPTION
     Validates the sample source conventions, generates local-only samples with
     Cli.Embedded, and checks the resulting pages, local links, assets, images,
-    CNAME and .nojekyll files. The OneDrive project is generated from its
-    checked-in offline source, not from the local sync directory.
+    CNAME and .nojekyll files. Use test-release.ps1 -IncludeOneDrive to
+    verify the OneDrive sample with a real sync.
 
 .PARAMETER Samples
-    Samples to generate. Supported values are showcase, calendar, onedrive and
-    revela-website.
+    Samples to generate. Supported values are showcase, calendar and revela-website.
 
 .PARAMETER Configuration
     MSBuild configuration whose Cli.Embedded build should be reused.
@@ -24,8 +23,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('showcase', 'calendar', 'onedrive', 'revela-website')]
-    [string[]]$Samples = @('showcase', 'calendar', 'onedrive', 'revela-website'),
+    [ValidateSet('showcase', 'calendar', 'revela-website')]
+    [string[]]$Samples = @('showcase', 'calendar', 'revela-website'),
 
     [string]$Configuration = 'Release',
 
@@ -102,9 +101,7 @@ function Copy-Sample {
         [string]$Source,
 
         [Parameter(Mandatory)]
-        [string]$Target,
-
-        [switch]$UseOfflineSource
+        [string]$Target
     )
 
     New-Item -ItemType Directory -Path $Target -Force | Out-Null
@@ -113,17 +110,8 @@ function Copy-Sample {
             continue
         }
 
-        if ($UseOfflineSource -and $item.Name -eq 'source') {
-            continue
-        }
-
-        $targetName = if ($UseOfflineSource -and $item.Name -eq 'offline-source') {
-            'source'
-        } else {
-            $item.Name
-        }
         Copy-Item -LiteralPath $item.FullName `
-            -Destination (Join-Path $Target $targetName) `
+            -Destination (Join-Path $Target $item.Name) `
             -Recurse -Force
     }
 }
@@ -213,7 +201,6 @@ function Resolve-LocalTarget {
     if ([string]::IsNullOrWhiteSpace($reference) -or
         $reference.StartsWith('#', [StringComparison]::Ordinal) -or
         $reference.StartsWith('//', [StringComparison]::Ordinal) -or
-        $reference -match '^__DOWNLOAD_URL_[A-Z0-9_]+__$' -or
         $reference -match '^(?:https?:|mailto:|tel:|data:|javascript:)' -or
         $reference.StartsWith('?', [StringComparison]::Ordinal)) {
         return $null
@@ -300,7 +287,7 @@ function Test-GeneratedSite {
         if ($content -notmatch '<html(?:\s|>)') {
             $missing.Add("$($html.FullName): no <html> element")
         }
-        if ($content -match '(?<![A-Z0-9_])__(?!DOWNLOAD_URL_)[A-Z0-9_]+__(?![A-Z0-9_])') {
+        if ($content -match '(?<![A-Z0-9_])__[A-Z0-9_]+__(?![A-Z0-9_])') {
             $missing.Add("$($html.FullName): unresolved placeholder '$($Matches[0])'")
         }
 
@@ -322,7 +309,7 @@ function Test-GeneratedSite {
                 '\bsrcset="(?<value>[^"]+)"',
                 [Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
             foreach ($candidate in ($srcset.Groups['value'].Value -split ',')) {
-                $reference = ($candidate -split '\s+', 2)[0]
+                $reference = ($candidate.Trim() -split '\s+', 2)[0]
                 $problem = Resolve-LocalTarget `
                     -OutputRoot $outputRoot `
                     -ContainingFile $html.FullName `
@@ -399,16 +386,15 @@ try {
             throw "Unknown sample '$sampleName'."
         }
 
+        Test-SampleSource -SamplePath $sourceSample
+
         if ($UseExistingOutput) {
-            Test-SampleSource -SamplePath $sourceSample
             Test-GeneratedSite -SampleName $sampleName -SamplePath $sourceSample
             continue
         }
 
         $stagedSample = Join-Path $stagingRoot $sampleName
-        Copy-Sample -Source $sourceSample -Target $stagedSample `
-            -UseOfflineSource:($sampleName -eq 'onedrive')
-        Test-SampleSource -SamplePath $stagedSample
+        Copy-Sample -Source $sourceSample -Target $stagedSample
         if ($sampleName -eq 'revela-website') {
             Set-VerificationDownloadUrls -SamplePath $stagedSample
         }

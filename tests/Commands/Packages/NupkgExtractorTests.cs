@@ -63,6 +63,53 @@ public sealed class NupkgExtractorTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExtractAsync_InstallRootUnderLinkedParent_CommitsPackageInSelectedDirectory(bool replaceExisting)
+    {
+        var root = Directory.CreateTempSubdirectory("revela-extract-").FullName;
+        var link = Path.Combine(root, "linked");
+        try
+        {
+            var storage = Path.Combine(root, "storage");
+            Directory.CreateDirectory(storage);
+            try
+            {
+                DirectoryLinkTestHelper.Create(link, storage);
+            }
+            catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Assert.Inconclusive($"Cannot create a directory link in this test environment: {exception.Message}");
+                return;
+            }
+
+            var targetDir = Path.Combine(link, "plugins");
+            var physicalInstall = Path.Combine(storage, "plugins", "Example.Plugin");
+            var oldLibrary = Path.Combine(physicalInstall, "old.dll");
+            if (replaceExisting)
+            {
+                Directory.CreateDirectory(physicalInstall);
+                await File.WriteAllTextAsync(oldLibrary, "old plugin");
+            }
+
+            var nupkg = TestPackageFactory.CreateRawPackage(Path.Combine(root, "fixture.nupkg"), "Example.Plugin");
+            var extractor = new NupkgExtractor(NullLogger<NupkgExtractor>.Instance);
+
+            var result = await extractor.ExtractAsync(nupkg, targetDir, requiredPackageType: null, CancellationToken.None);
+
+            Assert.IsTrue(result is PackageInstalled);
+            Assert.AreEqual("payload-for-net11.0", await File.ReadAllTextAsync(Path.Combine(physicalInstall, "Payload.dll")));
+            Assert.IsFalse(File.Exists(oldLibrary));
+            Assert.HasCount(1, Directory.GetFileSystemEntries(targetDir));
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(link);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     [DataRow("net12.0|net11.0|net10.0", "net11.0")]
     [DataRow("net10.0|net11.0", "net11.0")]
     [DataRow("net12.0|net10.0", "net10.0")]
@@ -322,19 +369,21 @@ public sealed class NupkgExtractorTests
     }
 
     [TestMethod]
-    public async Task ExtractAsync_InstallTargetIsReparseLink_FailsWithoutWritingOutsideTarget()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ExtractAsync_InstallTargetIsReparseLink_LeavesLinkTargetUntouched(bool pointsInsidePackageRoot)
     {
         var root = Directory.CreateTempSubdirectory("revela-extract-link-").FullName;
+        var targetDir = Path.Combine(root, "plugins");
+        var linkPath = Path.Combine(targetDir, "Example.Plugin");
         try
         {
-            var targetDir = Path.Combine(root, "plugins");
-            var outside = Path.Combine(root, "outside");
-            Directory.CreateDirectory(outside);
             Directory.CreateDirectory(targetDir);
-            var linkPath = Path.Combine(targetDir, "Example.Plugin");
+            var linkTarget = Path.Combine(pointsInsidePackageRoot ? targetDir : root, "existing");
+            Directory.CreateDirectory(linkTarget);
             try
             {
-                DirectoryLinkTestHelper.Create(linkPath, outside);
+                DirectoryLinkTestHelper.Create(linkPath, linkTarget);
             }
             catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -342,19 +391,21 @@ public sealed class NupkgExtractorTests
                 return;
             }
 
-            await File.WriteAllTextAsync(Path.Combine(outside, "keep.txt"), "keeper");
+            var existingFile = Path.Combine(linkTarget, "keep.txt");
+            await File.WriteAllTextAsync(existingFile, "keeper");
             var nupkg = TestPackageFactory.CreatePackage(Path.Combine(root, "feed"), "Example.Plugin", "1.0.0");
             var extractor = new NupkgExtractor(NullLogger<NupkgExtractor>.Instance);
 
             var result = await extractor.ExtractAsync(nupkg, targetDir, PackageIds.PluginPackageType, CancellationToken.None);
 
             Assert.IsTrue(result is PackageInstallFailed);
-            Assert.IsTrue(File.Exists(Path.Combine(outside, "keep.txt")));
-            Assert.IsFalse(File.Exists(Path.Combine(outside, "Example.Plugin.dll")));
-            Assert.IsFalse(File.Exists(Path.Combine(targetDir, "Example.Plugin", "Example.Plugin.dll")));
+            Assert.AreEqual("keeper", await File.ReadAllTextAsync(existingFile));
+            Assert.IsFalse(File.Exists(Path.Combine(linkTarget, "Example.Plugin.dll")));
+            Assert.IsFalse(File.Exists(Path.Combine(linkPath, "Example.Plugin.dll")));
         }
         finally
         {
+            DirectoryLinkTestHelper.Delete(linkPath);
             Directory.Delete(root, recursive: true);
         }
     }

@@ -105,12 +105,14 @@ projects on pull requests. The workflow builds `Cli.Embedded` once and reuses
 that build for all local-only samples. It stages every project under the runner
 temporary directory, so generation cannot rewrite checked-in source or output.
 The same `scripts/verify-samples.ps1` checker verifies the deployed website
-after generation, avoiding separate marker/link check implementations.
+after generation, avoiding separate marker/link check implementations. Sample
+Validation also tests that unresolved download placeholders and missing
+responsive image variants are rejected.
 
-The OneDrive sample is generated from its checked-in
-[`offline-source/`](../../samples/onedrive/offline-source/) fixture, staged as
-`source/`. The verifier ignores local OneDrive downloads and does not sync the
-public share. Its remote command coverage remains in the plugin tests.
+The OneDrive sample is not part of Sample Validation: its source is downloaded
+from a public share, not checked in. Run the opt-in
+[`test-release.ps1 -IncludeOneDrive`](../../docs/development.md#test-a-local-build)
+before releasing to verify a real sync and the site generated from it.
 
 ## Release Stages
 

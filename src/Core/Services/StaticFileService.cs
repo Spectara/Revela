@@ -38,13 +38,7 @@ public sealed partial class StaticFileService(ILogger<StaticFileService> logger)
         }
 
         var outputRoot = Path.GetFullPath(outputPath);
-        if (Directory.Exists(outputRoot) && (File.GetAttributes(outputRoot) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidOperationException($"Static output path '{outputRoot}' is a reparse point.");
-        }
-
-        var rootContainer = Path.GetPathRoot(outputRoot) ?? outputRoot;
-        EnsureDirectoryExistsWithinRoot(rootContainer, outputRoot);
+        PathContainment.EnsureDirectoryExistsWithinRoot(outputRoot, outputRoot);
 
         var files = EnumerateSafeStaticFiles(validatedStaticRoot, cancellationToken).ToArray();
         if (files.Length == 0)
@@ -61,7 +55,8 @@ public sealed partial class StaticFileService(ILogger<StaticFileService> logger)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!PathContainment.TryValidateContainedPath(validatedStaticRoot, sourceFile, allowContainer: false, out var validatedSourceFile, out _))
+            if (!PathContainment.TryValidateContainedPath(sourceRoot, sourceFile, allowContainer: false, out var validatedSourceFile, out _)
+                || !File.Exists(validatedSourceFile))
             {
                 LogSkippedSuspiciousFile(logger, sourceFile);
                 continue;
@@ -77,7 +72,7 @@ public sealed partial class StaticFileService(ILogger<StaticFileService> logger)
             var targetDirectory = Path.GetDirectoryName(validatedTargetFile);
             if (!string.IsNullOrEmpty(targetDirectory))
             {
-                EnsureDirectoryExistsWithinRoot(rootContainer, targetDirectory);
+                PathContainment.EnsureDirectoryExistsWithinRoot(outputRoot, targetDirectory);
             }
 
             if (File.Exists(validatedTargetFile))
@@ -140,43 +135,6 @@ public sealed partial class StaticFileService(ILogger<StaticFileService> logger)
                     yield return safeEntry;
                 }
             }
-        }
-    }
-
-    private static void EnsureDirectoryExistsWithinRoot(string rootDirectory, string directoryPath)
-    {
-        var root = PathContainment.Normalize(rootDirectory);
-        var directory = Path.GetFullPath(directoryPath);
-        if (!PathContainment.TryValidateContainedPath(root, directory, allowContainer: true, out var safeDirectory, out var directoryError))
-        {
-            throw new InvalidOperationException($"Unsafe path '{directoryPath}' under '{rootDirectory}': {directoryError}");
-        }
-
-        if (Directory.Exists(safeDirectory))
-        {
-            if ((File.GetAttributes(safeDirectory) & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new InvalidOperationException($"Directory '{safeDirectory}' is a reparse point.");
-            }
-
-            return;
-        }
-
-        var parent = Path.GetDirectoryName(safeDirectory);
-        if (!string.IsNullOrEmpty(parent) && !string.Equals(parent, root, PathContainment.GetPathComparison()))
-        {
-            EnsureDirectoryExistsWithinRoot(root, parent);
-        }
-
-        Directory.CreateDirectory(safeDirectory);
-        if (!PathContainment.TryValidateContainedPath(root, safeDirectory, allowContainer: true, out var createdDirectory, out var createdError))
-        {
-            throw new InvalidOperationException($"Unsafe path '{directoryPath}' under '{rootDirectory}': {createdError}");
-        }
-
-        if ((File.GetAttributes(createdDirectory) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new InvalidOperationException($"Directory '{createdDirectory}' is a reparse point.");
         }
     }
 

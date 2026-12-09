@@ -10,12 +10,12 @@ integration-test inputs and manual smoke tests.
 | [`showcase/`](showcase/) | Filter galleries, shared `_images/`, EXIF, statistics and photo viewer modes | Generated and checked |
 | [`calendar/`](calendar/) | Local iCalendar input plus Calendar plugin page templates | Generated and checked |
 | [`revela-website/`](revela-website/) | Product website, documentation navigation and Lumina theme overrides | Generated and checked |
-| [`onedrive/`](onedrive/) | OneDrive Source configuration and `_index.revela` examples | Offline fixture generated; remote sync is not run |
+| [`onedrive/`](onedrive/) | Download a shared OneDrive folder and generate a site from it | Not run in PR CI; opt-in release check |
 
 `showcase` and `revela-website` contain the images needed for deterministic local
 generation. The website's optional homepage photo strip is ignored and is synced
-during deployment. The OneDrive download directory is ignored by Git. The
-verifier uses [`onedrive/offline-source/`](onedrive/offline-source/) instead.
+during deployment. The OneDrive sample's downloaded source is ignored by Git
+and requires a real sync.
 
 ## Generate a Sample From the Repository
 
@@ -71,7 +71,7 @@ README or `.gitignore`.
 ## Verification
 
 The PR workflow builds `Cli.Embedded` once, generates fresh temporary copies of
-all four samples and verifies:
+the three Git-tracked sites and verifies:
 
 - every non-container `_index.revela` has a non-empty HTML page;
 - local links, `srcset` image references and CSS `url(...)` targets resolve;
@@ -85,6 +85,10 @@ Run the same check after building `Cli.Embedded` in Release:
 ```
 
 The script uses temporary copies, so it does not modify checked-in samples.
+
+For the OneDrive sample, run
+[`test-release.ps1 -IncludeOneDrive`](../docs/development.md#test-a-local-build).
+It syncs the real share into a fresh project and checks the generated site.
 
 ## Integration Tests
 

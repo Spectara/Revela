@@ -1,4 +1,5 @@
 using Spectara.Revela.Core.Helpers;
+using Spectara.Revela.Tests.Shared.Fixtures;
 
 namespace Spectara.Revela.Tests.Core.Helpers;
 
@@ -107,11 +108,11 @@ public sealed class PathContainmentTests
         {
             try
             {
-                Directory.CreateSymbolicLink(link, outside);
+                DirectoryLinkTestHelper.Create(link, outside);
             }
-            catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
             {
-                Assert.Inconclusive($"Cannot create a symbolic link in this test environment: {exception.Message}");
+                Assert.Inconclusive($"Cannot create a directory link in this test environment: {exception.Message}");
                 return;
             }
 
@@ -128,13 +129,51 @@ public sealed class PathContainmentTests
         }
         finally
         {
-            if (Directory.Exists(link))
-            {
-                Directory.Delete(link);
-            }
-
+            DirectoryLinkTestHelper.Delete(link);
             Directory.Delete(root, recursive: true);
             Directory.Delete(outside, recursive: true);
         }
+    }
+
+    [TestMethod]
+    public void TryValidateContainedPath_LinkedContainer_ValidatesDescendant()
+    {
+        using var project = TestProject.Create();
+        var link = Path.Combine(project.RootPath, "linked");
+        try
+        {
+            try
+            {
+                DirectoryLinkTestHelper.Create(link, project.SourcePath);
+            }
+            catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Assert.Inconclusive($"Cannot create a directory link in this test environment: {exception.Message}");
+                return;
+            }
+
+            var candidate = Path.Combine(link, "file.txt");
+            var result = PathContainment.TryValidateContainedPath(link, candidate, allowContainer: false, out var normalized, out var error);
+
+            Assert.IsTrue(result);
+            Assert.AreEqual(candidate, normalized);
+            Assert.IsNull(error);
+        }
+        finally
+        {
+            DirectoryLinkTestHelper.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public void EnsureDirectoryExistsWithinRoot_SiblingPath_ThrowsBeforeCreatingDirectory()
+    {
+        using var project = TestProject.Create();
+        var sibling = project.OutputPath + "-sibling";
+
+        Assert.ThrowsExactly<InvalidOperationException>(
+            () => PathContainment.EnsureDirectoryExistsWithinRoot(project.OutputPath, sibling));
+
+        Assert.IsFalse(Directory.Exists(sibling));
     }
 }

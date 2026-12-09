@@ -2,8 +2,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Scriban.Runtime;
-using Spectara.Revela.Core.Services;
 using Spectara.Revela.Core.Abstractions;
+using Spectara.Revela.Core.Helpers;
+using Spectara.Revela.Core.Services;
 using Spectara.Revela.Core.Themes;
 using Spectara.Revela.Features.Generate.Abstractions;
 using Spectara.Revela.Features.Generate.Filtering;
@@ -758,9 +759,12 @@ internal sealed partial class RenderService(
     /// </remarks>
     private async Task RenderNotFoundPageAsync(RenderRun run, CancellationToken cancellationToken)
     {
-        // A hand-written source/_static/404.html wins. Skip rendering instead of relying on the static
-        // copy to overwrite: it keeps an existing output file of equal size and newer timestamp.
-        if (File.Exists(Path.Combine(SourcePath, ProjectPaths.Static, NotFoundFileName)))
+        // Only a copyable static 404 wins. Skip rendering instead of relying on the static copy
+        // to overwrite: it keeps an existing output file of equal size and newer timestamp.
+        var sourceRoot = SourcePath;
+        var staticOverride = Path.Combine(sourceRoot, ProjectPaths.Static, NotFoundFileName);
+        if (PathContainment.TryValidateContainedPath(sourceRoot, staticOverride, allowContainer: false, out var safeOverride, out _)
+            && File.Exists(safeOverride))
         {
             return;
         }

@@ -8,6 +8,7 @@ using NSubstitute;
 using Spectara.Revela.Core.Models;
 using Spectara.Revela.Core.Services;
 using Spectara.Revela.Features.Packages.Commands.Packages;
+using Spectara.Revela.Tests.Shared.Fixtures;
 using Spectre.Console;
 
 namespace Spectara.Revela.Tests.Commands.Packages;
@@ -185,9 +186,12 @@ public sealed class RefreshCommandTests
     [TestMethod]
     public async Task RefreshAsync_RequiredSourceFails_PreservesIndexAndReturnsFailure()
     {
+        using var project = TestProject.CreateMinimal();
+        _ = TestPackageFactory.CreatePackage(project.RootPath, "Spectara.Revela.Themes.Lumina", "1.2.3", PackageIds.ThemePackageType);
         var sourceManager = Substitute.For<INuGetSourceManager>();
         sourceManager.GetAllSourcesWithLocationAsync(Arg.Any<CancellationToken>())
             .Returns([
+                (new NuGetSource { Name = "bundled", Url = project.RootPath }, "bundled"),
                 (new NuGetSource { Name = "healthy", Url = "https://feed.test/v3/index.json" }, "built-in"),
                 (new NuGetSource { Name = "broken", Url = "https://broken.test/v3/index.json" }, "remote")
             ]);

@@ -12,13 +12,12 @@ namespace Spectara.Revela.Features.Packages.Commands.Revela;
 /// Setup wizard for first-time Revela configuration.
 /// </summary>
 /// <remarks>
-/// Uses <see cref="IPackageIndexService"/> to discover available themes and plugins and
+/// Uses <see cref="RefreshCommand"/> to discover available themes and plugins and
 /// <see cref="PackageInstallService"/> to install them (same type check and declaration rule
 /// as 'plugin install' and 'theme install').
 /// </remarks>
 internal sealed partial class Wizard(
     ILogger<Wizard> logger,
-    IPackageIndexService packageIndexService,
     RefreshCommand packagesRefreshCommand,
     PackageInstallService installService) : ISetupWizard
 {
@@ -49,17 +48,15 @@ internal sealed partial class Wizard(
         AnsiConsole.MarkupLine("[dim]Refreshing package index...[/]");
         AnsiConsole.WriteLine();
 
-        var refreshResult = await packagesRefreshCommand.RefreshAsync(cancellationToken);
-        if (refreshResult != 0)
+        var refreshResult = await packagesRefreshCommand.RefreshForSetupAsync(cancellationToken);
+        if (refreshResult is null)
         {
             ShowRefreshFailedError();
             return 1;
         }
 
-        // Get available packages directly from package index (no plugin dependency)
-        var (availableThemes, availablePlugins) = PartitionPackages(
-            await packageIndexService.SearchByTypeAsync(PackageIds.ThemePackageType, cancellationToken),
-            await packageIndexService.SearchByTypeAsync(PackageIds.PluginPackageType, cancellationToken));
+        var (availableThemes, availablePlugins) = PartitionPackages(refreshResult.Packages);
+        var installSource = refreshResult.BundledSource?.Url;
 
         var totalAvailable = availableThemes.Count + availablePlugins.Count;
 
@@ -83,8 +80,8 @@ internal sealed partial class Wizard(
             AnsiConsole.MarkupLine("[cyan]Installing all packages...[/]");
             AnsiConsole.WriteLine();
 
-            themeResult = await InstallSelectedAsync([.. availableThemes.Select(t => t.Id)], PackageIds.ThemePackageType, cancellationToken);
-            pluginResult = await InstallSelectedAsync([.. availablePlugins.Select(p => p.Id)], PackageIds.PluginPackageType, cancellationToken);
+            themeResult = await InstallSelectedAsync([.. availableThemes.Select(t => t.Id)], PackageIds.ThemePackageType, installSource, cancellationToken);
+            pluginResult = await InstallSelectedAsync([.. availablePlugins.Select(p => p.Id)], PackageIds.PluginPackageType, installSource, cancellationToken);
         }
         else
         {
@@ -102,11 +99,13 @@ internal sealed partial class Wizard(
             themeResult = await InstallSelectedAsync(
                 selectedThemes,
                 PackageIds.ThemePackageType,
+                installSource,
                 cancellationToken);
 
             pluginResult = await InstallSelectedAsync(
                 selectedPlugins,
                 PackageIds.PluginPackageType,
+                installSource,
                 cancellationToken);
         }
 
@@ -176,24 +175,21 @@ internal sealed partial class Wizard(
     }
 
     /// <summary>
-    /// Splits index entries into the themes and plugins the wizard may offer.
+    /// Splits discovered packages into the themes and plugins the wizard may offer.
     /// </summary>
     /// <remarks>
-    /// Only official <c>Spectara.Revela.*</c> packages are offered, even if the index
-    /// service returns more.
+    /// Only official <c>Spectara.Revela.*</c> packages are offered.
     /// </remarks>
     internal static (IReadOnlyList<PackageIndexEntry> Themes, IReadOnlyList<PackageIndexEntry> Plugins) PartitionPackages(
-        IReadOnlyList<PackageIndexEntry> themes,
-        IReadOnlyList<PackageIndexEntry> plugins)
+        IReadOnlyList<PackageIndexEntry> packages)
     {
-        var officialThemes = themes
-            .Where(p => PackageTrustPolicy.IsOfficialPackageId(p.Id))
-            .ToList();
-        var officialPlugins = plugins
+        var officialPackages = packages
             .Where(p => PackageTrustPolicy.IsOfficialPackageId(p.Id))
             .ToList();
 
-        return (officialThemes, officialPlugins);
+        return (
+            [.. officialPackages.Where(p => p.Types.Contains(PackageIds.ThemePackageType, StringComparer.OrdinalIgnoreCase))],
+            [.. officialPackages.Where(p => p.Types.Contains(PackageIds.PluginPackageType, StringComparer.OrdinalIgnoreCase))]);
     }
 
     /// <summary>
@@ -282,7 +278,8 @@ internal sealed partial class Wizard(
     private async Task<InstallResult> InstallSelectedAsync(
         List<string> packageIds,
         string packageType,
-        CancellationToken cancellationToken)
+        string? source,
+        CancellationToken cancellationToken = default)
     {
         if (packageIds.Count == 0)
         {
@@ -295,7 +292,7 @@ internal sealed partial class Wizard(
         foreach (var packageId in packageIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = await installService.InstallAsync(packageId, packageType, cancellationToken: cancellationToken);
+            var result = await installService.InstallAsync(packageId, packageType, source: source, cancellationToken: cancellationToken);
             if (result.Value is PackageInstalled)
             {
                 installed.Add(packageId);
@@ -355,7 +352,7 @@ internal sealed partial class Wizard(
         AnsiConsole.Write(panel);
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[dim]Press any key to continue...[/]");
-        Console.ReadKey(intercept: true);
+        AnsiConsole.Console.Input.ReadKey(intercept: true);
     }
 
     private static void ShowCompletionSummary(InstallResult themeResult, InstallResult pluginResult)
@@ -426,7 +423,7 @@ internal sealed partial class Wizard(
             AnsiConsole.MarkupLine("[dim]Press any key to continue...[/]");
         }
 
-        Console.ReadKey(intercept: true);
+        AnsiConsole.Console.Input.ReadKey(intercept: true);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Starting setup wizard")]

@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **.NET 11 and C# 15** - Revela now targets .NET 11. The .NET tool and plugin development require the .NET 11 SDK; self-contained downloads still require no .NET installation. .NET 11 raises the minimum x64 CPU requirement to x86-64-v2 and requires LSE on Windows ARM64.
 - **Plugin package compatibility** - Installs select the nearest compatible target framework.
 - **Lower memory use when compressing large sites** - `generate compress` streams files instead of buffering them in full and caps the combined input and output buffers across workers. Unchanged files still keep their existing gzip and Brotli sidecars.
-- **Sample and release verification** - CI now checks freshly built samples, and the website deployment verifies generated output before publishing. SDK package-consumer checks retain their logs without treating expected compiler errors as CI failures.
+- **Sample and release verification** - CI checks the three Git-tracked samples. Website deployment rejects unresolved download placeholders and missing responsive image variants before publishing. The separate OneDrive release check syncs the real share and verifies the resulting site. SDK package-consumer checks retain their logs without treating expected compiler errors as CI failures.
 
 ### Removed
 
@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Project setup remembers the chosen theme** - The setup wizard saves the selection in `project.json`. Missing or blank paths, theme names, site language and sorting values now use the same defaults across setup, generation and configuration commands.
+- **Setup can use bundled packages offline** - If remote feeds cannot be scanned, the setup wizard can install the included themes and plugins without replacing the last complete package index.
+- **Generation keeps the theme's 404 when an override is skipped** - A linked static override that cannot be published no longer suppresses the theme's 404 page.
+- **Projects stored under linked parent directories** - Static file copying and package installation accept a regular destination under a linked ancestor, but still refuse links at or inside the destination root.
 - **Image cleanup keeps valid sizes** - `clean images` uses the active theme's sizes and the scan manifest. If it cannot load the theme sizes, it reports the error and leaves existing files alone.
 - **Site generation** - Image processing responds to cancellation, and overlapping filtered galleries keep their own photo links and navigation context.
 - **Calendar failures preserve the last good data** - Failed downloads no longer replace the local calendar file, and invalid or missing calendar input leaves the last generated JSON intact.

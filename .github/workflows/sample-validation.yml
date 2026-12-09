@@ -7,6 +7,7 @@ on:
     paths:
       - 'samples/**'
       - 'scripts/verify-samples.ps1'
+      - 'scripts/test-verify-samples.ps1'
       - '.github/workflows/sample-validation.yml'
   pull_request:
     branches:
@@ -14,6 +15,7 @@ on:
     paths:
       - 'samples/**'
       - 'scripts/verify-samples.ps1'
+      - 'scripts/test-verify-samples.ps1'
       - '.github/workflows/sample-validation.yml'
   workflow_dispatch:
 
@@ -51,6 +53,10 @@ jobs:
         run: |
           dotnet restore src/Cli.Embedded/Cli.Embedded.csproj
           dotnet build src/Cli.Embedded/Cli.Embedded.csproj --no-restore -c Release
+
+      - name: Test sample verifier
+        shell: pwsh
+        run: ./scripts/test-verify-samples.ps1
 
       - name: Generate and verify local samples
         shell: pwsh

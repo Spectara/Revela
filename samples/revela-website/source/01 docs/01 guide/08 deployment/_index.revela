@@ -88,8 +88,9 @@ With a `basePath`, point the server at that path instead (for example `/photos/4
 **Customize it:** change the wording through the `notfound.*` keys in the theme's
 `Locales/<language>.json` (see [Theme Language](../themes/#theme-language)), or extract and edit
 the template with `revela theme extract Lumina --file Body/NotFound.revela`. A hand-written
-`source/_static/404.html` replaces the generated page entirely. Themes without a
-`Body/NotFound.revela` template produce no 404 page.
+`source/_static/404.html` replaces the generated page entirely. Linked files in
+`_static` are skipped, so a linked override does not replace the theme's 404 page.
+Without either a static override or a `Body/NotFound.revela` template, no 404 page is generated.
 
 ## Caching
 

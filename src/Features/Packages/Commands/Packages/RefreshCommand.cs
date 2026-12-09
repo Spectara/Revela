@@ -46,7 +46,21 @@ internal sealed partial class RefreshCommand(
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Exit code (0 = success).</returns>
-    public async Task<int> RefreshAsync(CancellationToken cancellationToken = default)
+    public async Task<int> RefreshAsync(CancellationToken cancellationToken = default) =>
+        await RefreshCoreAsync(allowBundledFallback: false, cancellationToken) is null ? 1 : 0;
+
+    /// <summary>
+    /// Discovers packages for setup. If remote scans fail, bundled packages can be used for
+    /// this invocation without replacing the complete index.
+    /// </summary>
+    internal Task<RefreshResult?> RefreshForSetupAsync(CancellationToken cancellationToken = default) =>
+        RefreshCoreAsync(allowBundledFallback: true, cancellationToken);
+
+    internal sealed record RefreshResult(IReadOnlyList<PackageIndexEntry> Packages, NuGetSource? BundledSource = null);
+
+    private async Task<RefreshResult?> RefreshCoreAsync(
+        bool allowBundledFallback,
+        CancellationToken cancellationToken = default)
     {
         try
         {
@@ -54,7 +68,8 @@ internal sealed partial class RefreshCommand(
 
             var sources = await nugetSourceManager.GetAllSourcesWithLocationAsync(cancellationToken);
             var packages = new List<PackageIndexEntry>();
-            var failedSources = new List<string>();
+            var failedSources = new List<(string Name, string Location)>();
+            RefreshResult? bundled = null;
 
             await AnsiConsole.Progress()
                 .AutoClear(false)
@@ -75,17 +90,19 @@ internal sealed partial class RefreshCommand(
                         {
                             var sourcePackages = await ScanSourceAsync(source, location, httpClient, logger, cancellationToken);
                             packages.AddRange(sourcePackages);
-                            LogScannedSource(logger, source.Name, sourcePackages.Count);
-                        }
-                        catch (Exception ex)
-                        {
-                            if (ex is OperationCanceledException)
+                            if (allowBundledFallback && location is "bundled")
                             {
-                                throw;
+                                bundled = new RefreshResult(sourcePackages, source);
                             }
 
+                            LogScannedSource(logger, source.Name, sourcePackages.Count);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException
+                            || (allowBundledFallback && location is not ("local" or "bundled")
+                                && ex.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested))
+                        {
                             LogScanFailed(logger, source.Name, ex.GetType().Name);
-                            failedSources.Add(source.Name);
+                            failedSources.Add((source.Name, location));
                         }
 
                         task.Increment(1);
@@ -95,17 +112,28 @@ internal sealed partial class RefreshCommand(
             if (failedSources.Count > 0)
             {
                 AnsiConsole.WriteLine();
+                var failedNames = Markup.Escape(string.Join(", ", failedSources.Select(source => source.Name)));
+                if (bundled is not null
+                    && failedSources.All(source => source.Location is not ("local" or "bundled")))
+                {
+                    var setupPackages = GetUniquePackages(bundled.Packages.Where(package =>
+                        package.Types.Contains(PackageIds.ThemePackageType, StringComparer.OrdinalIgnoreCase)
+                        || package.Types.Contains(PackageIds.PluginPackageType, StringComparer.OrdinalIgnoreCase)));
+                    if (setupPackages.Count > 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        AnsiConsole.MarkupLine(
+                            $"{OutputMarkers.Warning} Using only bundled packages for setup; the previous complete index was preserved. Failed source(s): [cyan]{failedNames}[/].");
+                        return bundled with { Packages = setupPackages };
+                    }
+                }
+
                 AnsiConsole.MarkupLine(
-                    $"{OutputMarkers.Error} Package refresh failed; the previous complete index was preserved. Failed source(s): [cyan]{Markup.Escape(string.Join(", ", failedSources))}[/].");
-                return 1;
+                    $"{OutputMarkers.Error} Package refresh failed; the previous complete index was preserved. Failed source(s): [cyan]{failedNames}[/].");
+                return null;
             }
 
-            // Remove duplicates (same package from multiple sources - keep first = highest priority)
-            var uniquePackages = packages
-                .GroupBy(p => p.Id)
-                .Select(g => g.First())
-                .OrderBy(p => p.Id)
-                .ToList();
+            var uniquePackages = GetUniquePackages(packages);
 
             // Save index
             var index = new PackageIndex
@@ -120,7 +148,7 @@ internal sealed partial class RefreshCommand(
             AnsiConsole.MarkupLine($"{OutputMarkers.Success} Indexed [cyan]{uniquePackages.Count}[/] packages from [cyan]{sources.Count}[/] sources");
             AnsiConsole.MarkupLine($"  Cache: [dim]{Markup.Escape(packageIndexService.IndexFilePath)}[/]");
 
-            return 0;
+            return new RefreshResult(uniquePackages);
         }
         catch (OperationCanceledException)
         {
@@ -133,9 +161,13 @@ internal sealed partial class RefreshCommand(
             ErrorPanels.ShowError(
                 "Failed to refresh package index.",
                 Markup.Escape(UrlRedaction.RedactText(ex.Message)));
-            return 1;
+            return null;
         }
     }
+
+    // Keep the first (highest-priority) source for packages found in multiple feeds.
+    private static List<PackageIndexEntry> GetUniquePackages(IEnumerable<PackageIndexEntry> packages) =>
+        [.. packages.GroupBy(p => p.Id).Select(g => g.First()).OrderBy(p => p.Id)];
 
     internal static async Task<List<PackageIndexEntry>> ScanSourceAsync(
         NuGetSource source,
