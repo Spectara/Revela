@@ -8,7 +8,7 @@ This directory hosts all automation used to build, test, sign, and ship Revela. 
 
 | Workflow           | File                                     | Triggers                                                     | Purpose                                                                                                                                                    |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI                 | [ci.yml](ci.yml)                         | Push/PR to `main` (subject to path filters), nightly schedule, manual dispatch | Ubuntu Release build, full-solution tests with coverage and formatting; Windows tests; linux-x64 Native AOT smoke; macOS tests on `main`, nightly and manual runs. |
+| CI                 | [ci.yml](ci.yml)                         | Push/PR to `main` (subject to path filters), weekly schedule (Friday night), manual dispatch | Ubuntu Release build, full-solution tests with coverage and formatting; Windows tests; linux-x64 Native AOT smoke; macOS tests on `main`, weekly and manual runs. |
 | Sample Validation  | [sample-validation.yml](sample-validation.yml) | Sample/script changes on push/PR to `main`, or manual dispatch | Builds `Cli.Embedded` once, then generates temporary copies of all four checked-in samples and verifies pages, links, images, assets, `CNAME` and `.nojekyll`. |
 | Release            | [release.yml](release.yml)               | `v*` tag push or manual dispatch with `version`              | Validate, test and pack, verify actual platform archives, attest and sign. Only tag pushes create a GitHub Release; no NuGet.org publication.             |
 | Deploy Website     | [deploy-website.yml](deploy-website.yml) | Reusable call after Release publication, or manual dispatch  | Automatic: caller's exact commit and tag. Manual: explicit source ref and existing release tag. Both generate and check before publishing to GitHub Pages. |
@@ -66,16 +66,16 @@ write permissions. The reusable caller grants that upper bound explicitly.
 
 CI jobs per trigger:
 
-| Job                            | Pull request | Push to `main` | Nightly (03:17 UTC) | Manual |
-| ------------------------------ | :----------: | :------------: | :-----------------: | :----: |
-| `Build & Test` (Ubuntu)        | ✓            | ✓              | ✓                   | ✓      |
-| Build & Test (windows-latest)  | ✓            | ✓              | ✓                   | ✓      |
-| Native AOT Smoke (linux-x64)   | ✓            | ✓              | ✓                   | ✓      |
-| Build & Test (macos-latest)    |              | ✓              | ✓                   | ✓      |
+| Job                            | Pull request | Push to `main` | Weekly (Fri 22:17 UTC) | Manual |
+| ------------------------------ | :----------: | :------------: | :--------------------: | :----: |
+| `Build & Test` (Ubuntu)        | ✓            | ✓              | ✓                      | ✓      |
+| Build & Test (windows-latest)  | ✓            | ✓              | ✓                      | ✓      |
+| Native AOT Smoke (linux-x64)   | ✓            | ✓              | ✓                      | ✓      |
+| Build & Test (macos-latest)    |              | ✓              | ✓                      | ✓      |
 
 macOS runners are the most expensive, so pull requests skip them; `main` and the
-nightly run still catch macOS regressions before a tag. The concurrency group includes
-the event name, so a nightly run and a push to `main` do not queue behind each other.
+weekly run still catch macOS regressions before a tag. The concurrency group includes
+the event name, so a weekly run and a push to `main` do not queue behind each other.
 
 On Ubuntu, CI builds the full solution, including the referenced source generator, in
 Release, then runs `dotnet test --solution Spectara.Revela.slnx --no-build -c Release`
